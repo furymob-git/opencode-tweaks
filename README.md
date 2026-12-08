@@ -11,8 +11,9 @@ optional, and the defaults stay exactly where they are.
 
 ## Status
 
-Early development. The `/tweaks` menu and the OpenCode Go quota sidebar are in place. Both the tweak list and the
-configuration format may change before the first stable release.
+Early development. The `/tweaks` menu, the OpenCode Go quota sidebar, the `/quota` history report, `/spend`, and
+portable conversations are in place. Both the tweak list and the configuration format may change before the first
+stable release.
 
 ## Principles
 
@@ -59,9 +60,14 @@ resolve from the config file that contains the entry and must point at a directo
 
 ## Settings
 
-Run `/tweaks` to open the settings menu. It mirrors OpenCode's own settings dialog: the same theme, grouped rows, search
-field, and footer hints. The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place;
-other settings cycle through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting.
+Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits in the title
+row, rows run edge to edge with a selection bar, the selected row's description sits below the list, and the value on
+the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles,
+categories, and descriptions.
+
+The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings cycle
+through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting. `esc` goes back to the
+tweak list from a tweak, and closes the menu from the list.
 
 The command also appears in the palette under `Tweaks`. Its id is `opencode-tweaks.tweaks` if you want to bind a key in
 `cli.json`.
@@ -95,12 +101,15 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 ## Tweaks
 
-| Tweak    | What it does                                              | Default |
-| -------- | --------------------------------------------------------- | ------- |
-| `quota`  | Provider quota, reset times, and a daily spending budget. | On      |
-| `tokens` | Token usage per turn, plus session totals at the bottom.  | On      |
-| `cost`   | Cost per turn, plus session totals at the bottom.         | On      |
-| `model`  | Current model list price and peak state in the sidebar.   | On      |
+| Tweak      | What it does                                                     | Default |
+| ---------- | ---------------------------------------------------------------- | ------- |
+| `quota`    | Provider quota, daily budget, and the `/quota` report.           | On      |
+| `limits`   | Ask before a turn once the daily budget is spent.                | Off     |
+| `spend`    | `/spend` spending report for recent sessions.                    | On      |
+| `portable` | Conversations stored in the repository and reopened on every PC. | On      |
+| `tokens`   | Token usage per turn, plus session totals at the bottom.         | On      |
+| `cost`     | Cost per turn, plus session totals at the bottom.                | On      |
+| `model`    | Current model list price and peak state in the sidebar.          | On      |
 
 ### Quota
 
@@ -133,6 +142,84 @@ on every refresh.
 `Reserve` keeps a percentage of the window out of the daily budget, so the month does not end at zero. The `Workdays`
 settings choose which weekdays count; every day counts by default, and a day left off gets no budget and shows `rest` on
 the row. The budget resets at local midnight, and a changed provider reset or workday pattern starts a fresh one.
+
+### Limits
+
+The `limits` tweak holds optional guardrails. Its `Enabled` master switch is off by default and gates every check: with
+it off, nothing below it can run. `Daily check` is on by default inside, so turning `Enabled` on is enough to get the
+daily budget check.
+
+When the daily check runs, the first turn started after the day's share is spent shows a dialog: `Keep going` leaves the
+turn running and dismisses the check for the rest of the day, `Stop turn` interrupts that turn, and `esc` leaves it
+running and dismisses the check the same way. It fires at most once per provider and day, only while the quota panel and
+`Daily budget` are on, and it never blocks a turn on its own.
+
+The daily share it checks comes from the quota panel's `day` row. The tweak is separate so the quota panel stays purely
+informational: turning `Enabled` off leaves the budget display untouched and removes the check entirely.
+
+### Quota history
+
+`/quota` opens a daily report for the quota window the sidebar follows. It records one reading per day and lists the
+percentage points spent on each of seven days, with a bar scaled to the day's planned share. A day without a reading
+shows a dash, and a day above its share turns orange. `←`/`→` moves the report one week back and forward again, up to
+three weeks behind today, which is all the history keeps; `r` reads the quota again and `esc` closes it.
+
+`Week view` is on by default: the rows run Monday to Sunday for the current week, and the arrows move a whole week.
+Turn it off for a rolling window that ends today, where the arrows move seven days at a time. The header names the
+provider and the window, with the day's budget the bars are measured against. The footer sums the days on screen and
+gives the average per day.
+
+A full bar stands for the day's planned share, the same allowance the `day` row uses, with one percentage point as the
+smallest scale, so a quiet day stays short instead of filling the row. The reading of a day is the last one the panel
+saw, and a day without a reading never borrows the previous day's baseline. History keeps 31 days on disk, clears when
+the provider reset moves, and starts again from the first reading of the new window. The panel records while it is on;
+opening `/quota` records today's reading too, so the report is current even when the panel is off.
+
+`Daily history` turns recording off and removes `/quota` from the palette and slash completion. The command also
+appears in the palette under `Tweaks`, with id `opencode-tweaks.quota`.
+
+### Spend
+
+`/spend` opens a spending report for the sessions the TUI keeps. It reads the messages the client already synced, so
+it makes no provider call and needs no server endpoint. The dialog shows what today and the selected window cost, the
+generated tokens, the cache hit rate, and how many sessions and turns are in the window. `esc` closes it, `←`/`→`
+switches the window between 7, 14, and 30 days, and `r` reads the sessions again. The chosen window is saved for the
+next report. The command also appears in the palette under `Tweaks`, with id `opencode-tweaks.spend`.
+
+Costs are what the provider reported, with a list-price estimate when it reported nothing and the catalog knows the
+model, so a free plan still shows the API rates. The per-model split sorts by cost and keeps the six most expensive
+models, with a `+N more` line for the rest. `Window` picks the opening window, and `Per-model split` and
+`Cache hit rate` hide their part of the report. `Enabled` removes `/spend` from the palette and slash completion.
+
+The report covers the sessions the TUI lists, subagents included, and reads the hundred most recently updated ones in
+the window. A session whose messages are not loaded yet is synced when the dialog opens; a failed sync keeps whatever
+messages were already there, so a session that has never been opened may contribute only its loaded turns.
+
+### Portable conversations
+
+`/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
+conversation: `make portable` exports it to `.opencode/portable/<sessionID>.json`, and `stop syncing` removes the file
+and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
+`synced`, `push`, `update`, `conflict`, `pull`, or `broken`.
+
+Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
+opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
+move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
+commit and push.
+
+At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
+reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
+unless the file changed in the meantime; then the row waits for an explicit update instead of overwriting another
+machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local
+conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
+running one is refused, and a recovery copy is written before a replacement starts.
+
+The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
+data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
+and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
+
+Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
+subagent sessions is not replaced automatically.
 
 ### Tokens
 
@@ -232,13 +319,20 @@ plugin (see Install) and let the config watcher reload it. If a change is not pi
 
 ```text
 src/
-  index.ts          server entry: quota RPC registration
+  index.ts          server entry: quota and portable RPC registration
   rpc.ts            typed RPC contract
   quota/
     service.ts      credential lookup and quota fetch
     parse.ts        provider response parsing
     pace.ts         daily budget pacing
+    history.ts      daily readings and their labels
     format.ts       percents, reset times, and bars
+  spend/
+    report.ts       window bounds, sums, and per-model split
+  portable/
+    format.ts       portable file format, paths, and validation
+    sync.ts         sync decision between the file and the local session
+    store.ts        scan, temporary-file writes, and recovery files
   usage/
     messages.ts     message shape and turn selection
     tokens.ts       token sums and formatting
@@ -255,6 +349,13 @@ src/
     menu-model.ts   filtering and selection helpers
     quota.ts        quota tweak definition
     quota-panel.tsx sidebar quota panel
+    quota-dialog.tsx /quota daily report dialog
+    limits.ts       daily budget check definition
+    spend.ts        spend tweak definition
+    spend-dialog.tsx /spend report dialog
+    portable.ts     portable tweak definition
+    portable-sync.ts import, export, conflicts, and tab placement
+    portable-dialog.tsx /portable list and conflict resolution
     tokens.ts       token tweak definition
     cost.ts         cost tweak definition
     model.ts        model tweak definition

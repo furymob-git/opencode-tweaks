@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { costTweak } from "./cost"
+import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
+import { portableTweak } from "./portable"
 import { quotaTweak } from "./quota"
+import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
 import {
   choicesFor,
@@ -176,6 +179,8 @@ describe("quotaTweak", () => {
       "workFri",
       "workSat",
       "workSun",
+      "history",
+      "historyWeek",
     ])
   })
 
@@ -227,6 +232,48 @@ describe("quotaTweak", () => {
     expect(width?.kind).toBe("select")
     expect(width?.values).toContain("auto")
     expect(width?.default).toBe("auto")
+  })
+
+  it("reports the current week by default", () => {
+    const history = quotaTweak.settings.find((setting) => setting.id === "history")
+    const week = quotaTweak.settings.find((setting) => setting.id === "historyWeek")
+    expect(history?.kind).toBe("boolean")
+    expect(history?.default).toBe(true)
+    expect(week?.kind).toBe("boolean")
+    expect(week?.default).toBe(true)
+  })
+})
+
+describe("limitsTweak", () => {
+  it("stays off until its master switch is on, with the daily check ready", () => {
+    const defaults = Object.fromEntries(
+      limitsTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+    expect(defaults).toEqual({ enabled: false, daily: true })
+
+    const enabled = limitsTweak.settings.find((setting) => setting.id === "enabled")
+    const daily = limitsTweak.settings.find((setting) => setting.id === "daily")
+    expect(enabled?.kind).toBe("boolean")
+    expect(daily?.kind).toBe("boolean")
+  })
+})
+
+describe("spendTweak", () => {
+  it("reports a week with the split and cache rate by default", () => {
+    const defaults = Object.fromEntries(
+      spendTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+
+    expect(defaults).toEqual({
+      enabled: true,
+      days: 7,
+      models: true,
+      cache: true,
+    })
+
+    const days = spendTweak.settings.find((setting) => setting.id === "days")
+    expect(days?.kind).toBe("select")
+    expect(days?.values).toEqual([7, 14, 30])
   })
 })
 
@@ -296,6 +343,22 @@ describe("modelTweak", () => {
       peakOnly: false,
       align: "right",
       free: "reference",
+    })
+  })
+})
+
+describe("portableTweak", () => {
+  it("imports, exports, and keeps portables in tabs by default", () => {
+    const defaults = Object.fromEntries(
+      portableTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+
+    expect(defaults).toEqual({
+      enabled: true,
+      startup: true,
+      auto: true,
+      sanitize: false,
+      tabs: true,
     })
   })
 })

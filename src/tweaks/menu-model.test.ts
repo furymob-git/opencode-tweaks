@@ -4,7 +4,7 @@ import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./men
 const rows: MenuRow[] = [
   { id: "quota", title: "Quota", category: "Quota" },
   { id: "enabled", title: "Enabled", category: "General" },
-  { id: "bar", title: "Bar width", category: "Display" },
+  { id: "bar", title: "Bar width", category: "Display", description: "Width of the usage bars" },
   { id: "reset", title: "Reset times", category: "Display" },
 ]
 
@@ -12,6 +12,10 @@ describe("filterRows", () => {
   it("matches titles and categories without case sensitivity", () => {
     expect(filterRows(rows, "BAR").map((row) => row.id)).toEqual(["bar"])
     expect(filterRows(rows, "general").map((row) => row.id)).toEqual(["enabled"])
+  })
+
+  it("matches the description too", () => {
+    expect(filterRows(rows, "usage").map((row) => row.id)).toEqual(["bar"])
   })
 
   it("returns every row for an empty query", () => {

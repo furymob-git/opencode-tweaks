@@ -82,3 +82,156 @@ export const Quota = Rpc.define({
   },
   events: {},
 } as const)
+
+const portableEntrySchema = {
+  type: "object",
+  properties: {
+    sessionID: { type: "string" },
+    title: { type: "string" },
+    updatedAt: { type: "number" },
+    size: { type: "number" },
+    path: { type: "string" },
+    status: { type: "string", enum: ["ok", "invalid"] },
+    error: { type: "string" },
+  },
+  required: ["sessionID", "title", "updatedAt", "size", "path", "status"],
+  additionalProperties: false,
+} as const
+
+/**
+ * The transfer is the native session export. Its fields are already validated
+ * by the server store, so the RPC schema describes the envelope and lets the
+ * nested JSON ride along.
+ */
+const portableTransferSchema = {
+  type: "object",
+  properties: {
+    info: { type: "object", additionalProperties: true },
+    messages: {
+      type: "array",
+      items: { type: "object", additionalProperties: true },
+    },
+  },
+  required: ["info", "messages"],
+  additionalProperties: false,
+} as const
+
+export const Portable = Rpc.define({
+  id: "opencode-tweaks.portable",
+  methods: {
+    scan: {
+      input: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          directory: { type: "string" },
+          entries: {
+            type: "array",
+            items: portableEntrySchema,
+          },
+        },
+        required: ["directory", "entries"],
+        additionalProperties: false,
+      } as const,
+    },
+    read: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          data: portableTransferSchema,
+          error: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+    },
+    write: {
+      input: {
+        type: "object",
+        properties: {
+          data: portableTransferSchema,
+          force: { type: "boolean" },
+          createOnly: { type: "boolean" },
+          expectedUpdatedAt: { type: "number" },
+        },
+        required: ["data"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      } as const,
+    },
+    remove: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          expectedUpdatedAt: { type: "number" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          removed: { type: "boolean" },
+        },
+        required: ["removed"],
+        additionalProperties: false,
+      } as const,
+    },
+    recovery: {
+      input: {
+        type: "object",
+        properties: {
+          data: portableTransferSchema,
+        },
+        required: ["data"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      } as const,
+    },
+    cleanup: {
+      input: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      } as const,
+    },
+  },
+  events: {},
+} as const)

@@ -1,4 +1,4 @@
-import { defineTweak } from "./types"
+import { defineTweak, type TweakSetting } from "./types"
 
 /**
  * The quota sidebar is the first tweak. Its settings land before the panel so
@@ -159,5 +159,29 @@ export const quotaTweak = defineTweak({
       kind: "boolean",
       default: true,
     },
+    {
+      id: "history",
+      title: "Daily history",
+      description: "Record one quota reading per day and report it with /quota.",
+      category: "History",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "historyWeek",
+      title: "Week view",
+      description:
+        "Start the report on Monday and end it on Sunday, instead of the seven days ending today.",
+      category: "History",
+      kind: "boolean",
+      default: true,
+    },
   ],
 })
+
+/** One setting of the quota tweak, for the panel and the report. */
+export function quotaSetting(id: string): TweakSetting {
+  const found = quotaTweak.settings.find((item) => item.id === id)
+  if (!found) throw new Error(`Quota setting "${id}" is missing`)
+  return found
+}

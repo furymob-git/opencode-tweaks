@@ -2,16 +2,20 @@ export interface MenuRow {
   readonly id: string
   readonly title: string
   readonly category: string
+  /** Extra text the search matches, usually the row's description. */
+  readonly description?: string
 }
 
-/** Keeps rows whose title or category matches the query. */
+/** Keeps rows whose title, category, or description matches the query. */
 export function filterRows<Row extends MenuRow>(rows: readonly Row[], query: string): Row[] {
   const needle = query.trim().toLowerCase()
   if (!needle) return [...rows]
 
   return rows.filter(
     (row) =>
-      row.title.toLowerCase().includes(needle) || row.category.toLowerCase().includes(needle),
+      row.title.toLowerCase().includes(needle) ||
+      row.category.toLowerCase().includes(needle) ||
+      row.description?.toLowerCase().includes(needle),
   )
 }
 

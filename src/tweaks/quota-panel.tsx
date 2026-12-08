@@ -4,7 +4,9 @@ import { type BoxRenderable, CliRenderEvents, TextAttributes } from "@opentui/co
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { barParts, errorText, formatPercent, formatReset, levelOf } from "../quota/format"
+import { type HistoryEntry, recordHistory } from "../quota/history"
 import {
+  budgetSpent,
   dayKey,
   endOfDay,
   exactRemaining,
@@ -18,9 +20,9 @@ import {
   startPace,
 } from "../quota/pace"
 import { Quota, type QuotaSnapshot, type QuotaWindowSnapshot } from "../rpc"
-import { quotaTweak } from "./quota"
+import { limitsSetting, limitsTweak } from "./limits"
+import { quotaSetting, quotaTweak } from "./quota"
 import type { SettingsStore } from "./settings"
-import type { TweakSetting } from "./types"
 
 /**
  * The sidebar content is narrower than the 42-column sidebar itself. Cap the row
@@ -33,35 +35,34 @@ const MIN_PERCENT_WIDTH = 3
 const POLL_MS = 120_000
 const RETRY_MS = 20_000
 
-function setting(id: string): TweakSetting {
-  const found = quotaTweak.settings.find((item) => item.id === id)
-  if (!found) throw new Error(`Quota setting "${id}" is missing`)
-  return found
-}
-
-const ENABLED = setting("enabled")
-const BAR_WIDTH = setting("barWidth")
-const PERCENT = setting("percent")
-const PERCENT_DECIMALS = setting("percentDecimals")
-const SHOW_RESET = setting("showReset")
-const PROVIDER_ALIGN = setting("providerAlign")
-const PROVIDER_TAB = setting("providerTab")
-const ONLY_CURRENT = setting("onlyCurrentModel")
-const DAILY_BUDGET = setting("dailyBudget")
-const RESERVE = setting("reserve")
+const ENABLED = quotaSetting("enabled")
+const BAR_WIDTH = quotaSetting("barWidth")
+const PERCENT = quotaSetting("percent")
+const PERCENT_DECIMALS = quotaSetting("percentDecimals")
+const SHOW_RESET = quotaSetting("showReset")
+const PROVIDER_ALIGN = quotaSetting("providerAlign")
+const PROVIDER_TAB = quotaSetting("providerTab")
+const ONLY_CURRENT = quotaSetting("onlyCurrentModel")
+const DAILY_BUDGET = quotaSetting("dailyBudget")
+const RESERVE = quotaSetting("reserve")
+const LIMITS = limitsSetting("enabled")
+const LIMITS_DAILY = limitsSetting("daily")
+const HISTORY = quotaSetting("history")
 /** Workday settings ordered like `Date#getDay`, with Sunday first. */
 const WORKDAYS = [
-  setting("workSun"),
-  setting("workMon"),
-  setting("workTue"),
-  setting("workWed"),
-  setting("workThu"),
-  setting("workFri"),
-  setting("workSat"),
+  quotaSetting("workSun"),
+  quotaSetting("workMon"),
+  quotaSetting("workTue"),
+  quotaSetting("workWed"),
+  quotaSetting("workThu"),
+  quotaSetting("workFri"),
+  quotaSetting("workSat"),
 ]
 
 /** The stored budget of one provider's pacing window. */
 const PACE_STORE = "opencode-tweaks.quota-pace"
+/** The last reading of each day, kept per provider window. */
+const HISTORY_STORE = "opencode-tweaks.quota-history"
 
 const FEEDBACK = {
   good: "success",
@@ -69,12 +70,24 @@ const FEEDBACK = {
   low: "error",
 } as const
 
-export function QuotaPanel(props: { readonly context: Context; readonly store: SettingsStore }) {
+export function QuotaPanel(props: {
+  readonly context: Context
+  readonly store: SettingsStore
+  /** The session on screen, whose turns the budget check can stop. */
+  readonly sessionID: string
+  /** False while one of the plugin's own dialogs is open, so they never overlap. */
+  readonly canPrompt: () => boolean
+}) {
   const enabled = () => props.store.read(quotaTweak, ENABLED).value === true
 
   return (
     <Show when={enabled()}>
-      <QuotaBody context={props.context} store={props.store} />
+      <QuotaBody
+        context={props.context}
+        store={props.store}
+        sessionID={props.sessionID}
+        canPrompt={props.canPrompt}
+      />
     </Show>
   )
 }
@@ -84,7 +97,12 @@ export function QuotaPanel(props: { readonly context: Context; readonly store: S
  * snapshot, and a provider it cannot read comes back as nothing. The panel
  * therefore names no provider itself.
  */
-function QuotaBody(props: { readonly context: Context; readonly store: SettingsStore }) {
+function QuotaBody(props: {
+  readonly context: Context
+  readonly store: SettingsStore
+  readonly sessionID: string
+  readonly canPrompt: () => boolean
+}) {
   const theme = () => props.context.theme
   const dimensions = useTerminalDimensions()
   const [snapshots, setSnapshots] = createSignal<readonly QuotaSnapshot[]>([])
@@ -95,9 +113,11 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
 
   let root: BoxRenderable | undefined
   let refreshing = false
+  let asking = false
   let stopped = false
   let poll: ReturnType<typeof setTimeout> | undefined
   let tick: ReturnType<typeof setInterval> | undefined
+  let stopExecution: (() => void) | undefined
 
   // The slot does not publish its width, so measure the rendered panel after layout.
   createEffect(() => {
@@ -116,6 +136,11 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   const onlyCurrent = () => props.store.read(quotaTweak, ONLY_CURRENT).value === true
 
   const dailyBudget = createMemo(() => props.store.read(quotaTweak, DAILY_BUDGET).value === true)
+  // The master switch gates every check, so it is read first.
+  const dailyCheckOn = createMemo(() => {
+    if (props.store.read(limitsTweak, LIMITS).value !== true) return false
+    return props.store.read(limitsTweak, LIMITS_DAILY).value === true
+  })
   const reserve = createMemo(() => {
     const value = props.store.read(quotaTweak, RESERVE).value
     return typeof value === "number" ? value : 0
@@ -123,12 +148,17 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   const workdays = createMemo(() =>
     WORKDAYS.map((item) => props.store.read(quotaTweak, item).value === true),
   )
+  const historyOn = createMemo(() => props.store.read(quotaTweak, HISTORY).value === true)
 
   // The day's allowance is frozen at the first reading of the day, so the bar
   // only moves when quota is spent instead of shrinking on every refresh.
   const [pace, updatePace] = props.context.storage.store<Record<string, PaceEntry>>(PACE_STORE, {
     initial: {},
   })
+  const [history, updateHistory] = props.context.storage.store<Record<string, HistoryEntry>>(
+    HISTORY_STORE,
+    { initial: {} },
+  )
 
   createEffect(() => {
     const moment = now()
@@ -136,12 +166,24 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
     const keep = reserve()
     const signature = paceSignature(mask, keep)
     const day = dayKey(moment)
+    const track = historyOn()
 
     for (const snapshot of snapshots()) {
       const window = longestWindow(snapshot.windows)
       if (!window) continue
 
       const key = paceKey(snapshot.providerID, window.key)
+
+      if (track) {
+        const current = history[key]
+        const next = recordHistory(current, window.resetsAt, day, exactRemaining(window), moment)
+        if (next !== current) {
+          void updateHistory((draft) => {
+            draft[key] = next
+          })
+        }
+      }
+
       if (isCurrent(pace[key], day, window.resetsAt, signature)) continue
 
       const entry = startPace(
@@ -172,6 +214,79 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
     return {
       progress: paceProgress(entry, exactRemaining(window)),
       rest: !isWorkday(now(), workdays()),
+    }
+  }
+
+  /**
+   * A provider whose share of the day is gone and that has not been asked
+   * today. The first one in the list wins, so several providers ask once each.
+   */
+  function overdueBudget(): BudgetCheck | undefined {
+    for (const snapshot of snapshots()) {
+      const window = longestWindow(snapshot.windows)
+      if (!window) continue
+
+      const key = paceKey(snapshot.providerID, window.key)
+      const entry = pace[key]
+      if (!entry || entry.asked === true) continue
+      if (!budgetSpent(entry, exactRemaining(window))) continue
+
+      return {
+        key,
+        allowance: entry.allowance,
+        window: window.key,
+        provider: snapshot.provider,
+      }
+    }
+    return undefined
+  }
+
+  /** The budget check offered when a turn starts after the share is spent. */
+  async function checkBudget() {
+    if (asking || stopped) return
+    if (!props.canPrompt() || !dailyBudget() || !dailyCheckOn()) return
+
+    const overdue = overdueBudget()
+    if (!overdue) return
+
+    // Mark before the dialog, so a second turn cannot open a second one.
+    asking = true
+
+    try {
+      await updatePace((draft) => {
+        const entry = draft[overdue.key]
+        if (entry) draft[overdue.key] = { ...entry, asked: true }
+      })
+
+      const keep = await props.context.ui.dialog.confirm({
+        title: "Daily budget spent",
+        message: `${overdue.provider} has used today's ${formatPercent(overdue.allowance, decimals())} share of the ${overdue.window} quota. Keep going, or stop this turn?`,
+        label: { confirm: "Keep going", cancel: "Stop turn" },
+      })
+      // Esc means neither choice; only the explicit Stop stops the turn.
+      if (keep === false) await stopTurn()
+    } catch (problem) {
+      if (!stopped) {
+        props.context.ui.toast.show({
+          variant: "error",
+          title: "Budget check",
+          message: errorText(problem),
+        })
+      }
+    } finally {
+      asking = false
+    }
+  }
+
+  async function stopTurn() {
+    try {
+      await props.context.client.session.interrupt({ sessionID: props.sessionID })
+    } catch (problem) {
+      props.context.ui.toast.show({
+        variant: "error",
+        title: "Budget check",
+        message: errorText(problem),
+      })
     }
   }
 
@@ -227,12 +342,18 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   onMount(() => {
     void cycle()
     tick = setInterval(() => setNow(Date.now()), 30_000)
+    // A turn starting is the one moment the check is useful: there is a turn
+    // to stop, and the user is about to spend more of the month.
+    stopExecution = props.context.data.on("session.execution.started", (event) => {
+      if (event.data.sessionID === props.sessionID) void checkBudget()
+    })
   })
 
   onCleanup(() => {
     stopped = true
     if (poll) clearTimeout(poll)
     if (tick) clearInterval(tick)
+    stopExecution?.()
   })
 
   const showReset = createMemo(() => props.store.read(quotaTweak, SHOW_RESET).value === true)
@@ -271,7 +392,6 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
           return Math.max(width, formatPercent(shown, decimals()).length)
         }, 0)
       : 0
-
     return Math.max(MIN_PERCENT_WIDTH, widest, daily)
   })
 
@@ -426,6 +546,14 @@ interface DayBudget {
   readonly rest: boolean
 }
 
+/** One provider whose share of the day is gone, waiting for the check. */
+interface BudgetCheck {
+  readonly key: string
+  readonly allowance: number
+  readonly window: string
+  readonly provider: string
+}
+
 function paceKey(providerID: string, windowKey: string): string {
   return `${providerID}:${windowKey}`
 }
@@ -444,10 +572,14 @@ function DayRow(props: {
   const theme = () => context.theme
   const shown = () => (props.mode === "used" ? 100 - props.progress.ratio : props.progress.ratio)
   const used = () => 100 - props.progress.ratio
+  // The feedback tokens are pinned to a vivid step by every theme, while a hue
+  // step is not: 200 is muted in the current theme and was the bright accent in
+  // the older one. Info keeps the budget bars blue and distinct from the
+  // success/warning/error quota gauges.
   const color = () => {
     if (used() >= 100) return theme().text.feedback[FEEDBACK.low].base
     if (used() >= 90) return theme().text.feedback[FEEDBACK.warning].base
-    return theme().hue.accent[200]
+    return theme().text.feedback.info.base
   }
   const bar = createMemo(() => barParts(props.rest ? 0 : shown(), props.width))
   const reset = createMemo(() =>
@@ -464,7 +596,7 @@ function DayRow(props: {
         <span style={{ fg: theme().text.muted }}>{bar().empty}</span>
       </text>
       <text flexShrink={0} fg={props.rest ? theme().text.muted : color()}>
-        {(props.rest ? "–" : formatPercent(shown(), props.decimals)).padStart(props.percentWidth)}
+        {(props.rest ? "-" : formatPercent(shown(), props.decimals)).padStart(props.percentWidth)}
       </text>
       <Show when={props.showReset || props.rest}>
         <text flexShrink={0} fg={theme().text.muted}>
