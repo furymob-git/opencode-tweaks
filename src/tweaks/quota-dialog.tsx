@@ -362,10 +362,14 @@ function DayLine(props: {
     const value = spent()
     return value === undefined ? "-" : formatPercent(value, 1)
   }
+  // A feedback token is vivid in every theme; the accent hue steps are not,
+  // since a step can be muted in one theme and bright in another.
   const color = () => {
     const value = spent()
     if (value === undefined) return theme().text.muted
-    return value > props.scale ? theme().text.feedback.warning.base : theme().hue.accent[200]
+    return value > props.scale
+      ? theme().text.feedback.warning.base
+      : theme().text.feedback.info.base
   }
 
   return (

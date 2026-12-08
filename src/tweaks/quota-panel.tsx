@@ -457,10 +457,14 @@ function DayRow(props: {
   const theme = () => context.theme
   const shown = () => (props.mode === "used" ? 100 - props.progress.ratio : props.progress.ratio)
   const used = () => 100 - props.progress.ratio
+  // The feedback tokens are pinned to a vivid step by every theme, while a hue
+  // step is not: 200 is muted in the current theme and was the bright accent in
+  // the older one. Info keeps the budget bars blue and distinct from the
+  // success/warning/error quota gauges.
   const color = () => {
     if (used() >= 100) return theme().text.feedback[FEEDBACK.low].base
     if (used() >= 90) return theme().text.feedback[FEEDBACK.warning].base
-    return theme().hue.accent[200]
+    return theme().text.feedback.info.base
   }
   const bar = createMemo(() => barParts(props.rest ? 0 : shown(), props.width))
   const reset = createMemo(() =>
