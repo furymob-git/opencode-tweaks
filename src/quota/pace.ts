@@ -117,6 +117,8 @@ export interface PaceEntry {
   readonly signature: string
   readonly start: number
   readonly allowance: number
+  /** Set once the budget check has been shown for this budget day. */
+  readonly asked?: boolean
 }
 
 export function isCurrent(
@@ -169,6 +171,15 @@ export function paceProgress(entry: PaceEntry, percentRemaining: number): PacePr
   const left = Math.max(0, entry.allowance - spent)
   const ratio = entry.allowance > 0 ? clamp((left / entry.allowance) * 100) : 0
   return { allowance: entry.allowance, spent, left, ratio }
+}
+
+/**
+ * Whether the day's share is gone, so spending now eats into the days after
+ * it. A rest day has no share to spend, so it never counts as spent.
+ */
+export function budgetSpent(entry: PaceEntry, percentRemaining: number): boolean {
+  const progress = paceProgress(entry, percentRemaining)
+  return progress.allowance > 0 && progress.left <= 0
 }
 
 export function isWorkday(time: number, workdays: readonly boolean[]): boolean {
