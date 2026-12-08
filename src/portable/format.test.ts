@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   decodePortable,
@@ -37,13 +38,13 @@ describe("isSessionID", () => {
 
 describe("portablePath", () => {
   it("keeps the file under .opencode/portable", () => {
-    expect(portablePath("C:\\work", "ses_test")).toBe(
-      "C:\\work\\.opencode\\portable\\ses_test.json",
+    expect(portablePath("work", "ses_test")).toBe(
+      join("work", ".opencode", "portable", "ses_test.json"),
     )
   })
 
   it("refuses a session id that could escape the directory", () => {
-    expect(() => portablePath("C:\\work", "..\\evil")).toThrow("Invalid session ID")
+    expect(() => portablePath("work", "..\\evil")).toThrow("Invalid session ID")
   })
 })
 
