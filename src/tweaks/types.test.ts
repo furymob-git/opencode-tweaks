@@ -244,14 +244,16 @@ describe("quotaTweak", () => {
 })
 
 describe("limitsTweak", () => {
-  it("stays off until asked for", () => {
+  it("stays off until its master switch is on, with the daily check ready", () => {
     const defaults = Object.fromEntries(
       limitsTweak.settings.map((setting) => [setting.id, setting.default]),
     )
-    expect(defaults).toEqual({ enabled: false })
+    expect(defaults).toEqual({ enabled: false, daily: true })
 
     const enabled = limitsTweak.settings.find((setting) => setting.id === "enabled")
+    const daily = limitsTweak.settings.find((setting) => setting.id === "daily")
     expect(enabled?.kind).toBe("boolean")
+    expect(daily?.kind).toBe("boolean")
   })
 })
 

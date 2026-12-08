@@ -46,6 +46,7 @@ const ONLY_CURRENT = quotaSetting("onlyCurrentModel")
 const DAILY_BUDGET = quotaSetting("dailyBudget")
 const RESERVE = quotaSetting("reserve")
 const LIMITS = limitsSetting("enabled")
+const LIMITS_DAILY = limitsSetting("daily")
 const HISTORY = quotaSetting("history")
 /** Workday settings ordered like `Date#getDay`, with Sunday first. */
 const WORKDAYS = [
@@ -135,7 +136,11 @@ function QuotaBody(props: {
   const onlyCurrent = () => props.store.read(quotaTweak, ONLY_CURRENT).value === true
 
   const dailyBudget = createMemo(() => props.store.read(quotaTweak, DAILY_BUDGET).value === true)
-  const limitsOn = createMemo(() => props.store.read(limitsTweak, LIMITS).value === true)
+  // The master switch gates every check, so it is read first.
+  const dailyCheckOn = createMemo(() => {
+    if (props.store.read(limitsTweak, LIMITS).value !== true) return false
+    return props.store.read(limitsTweak, LIMITS_DAILY).value === true
+  })
   const reserve = createMemo(() => {
     const value = props.store.read(quotaTweak, RESERVE).value
     return typeof value === "number" ? value : 0
@@ -239,7 +244,7 @@ function QuotaBody(props: {
   /** The budget check offered when a turn starts after the share is spent. */
   async function checkBudget() {
     if (asking || stopped) return
-    if (!props.canPrompt() || !dailyBudget() || !limitsOn()) return
+    if (!props.canPrompt() || !dailyBudget() || !dailyCheckOn()) return
 
     const overdue = overdueBudget()
     if (!overdue) return

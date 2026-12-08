@@ -138,13 +138,17 @@ the row. The budget resets at local midnight, and a changed provider reset or wo
 
 ### Limits
 
-The `limits` tweak is off by default. When it is on, the first turn started after the day's share is spent shows a
-dialog: `Keep going` leaves the turn running and dismisses the check for the rest of the day, `Stop turn` interrupts
-that turn, and `esc` leaves it running and dismisses the check the same way. It fires at most once per provider and day,
-only while the quota panel and `Daily budget` are on, and it never blocks a turn on its own.
+The `limits` tweak holds optional guardrails. Its `Enabled` master switch is off by default and gates every check: with
+it off, nothing below it can run. `Daily check` is on by default inside, so turning `Enabled` on is enough to get the
+daily budget check.
+
+When the daily check runs, the first turn started after the day's share is spent shows a dialog: `Keep going` leaves the
+turn running and dismisses the check for the rest of the day, `Stop turn` interrupts that turn, and `esc` leaves it
+running and dismisses the check the same way. It fires at most once per provider and day, only while the quota panel and
+`Daily budget` are on, and it never blocks a turn on its own.
 
 The daily share it checks comes from the quota panel's `day` row. The tweak is separate so the quota panel stays purely
-informational: turning `Limits` off leaves the budget display untouched and removes the check entirely.
+informational: turning `Enabled` off leaves the budget display untouched and removes the check entirely.
 
 ### Quota history
 
