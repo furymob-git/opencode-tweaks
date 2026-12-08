@@ -59,9 +59,14 @@ resolve from the config file that contains the entry and must point at a directo
 
 ## Settings
 
-Run `/tweaks` to open the settings menu. It mirrors OpenCode's own settings dialog: the same theme, grouped rows, search
-field, and footer hints. The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place;
-other settings cycle through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting.
+Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits in the title
+row, rows run edge to edge with a selection bar, the selected row's description sits below the list, and the value on
+the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles,
+categories, and descriptions.
+
+The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings cycle
+through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting. `esc` goes back to the
+tweak list from a tweak, and closes the menu from the list.
 
 The command also appears in the palette under `Tweaks`. Its id is `opencode-tweaks.tweaks` if you want to bind a key in
 `cli.json`.
