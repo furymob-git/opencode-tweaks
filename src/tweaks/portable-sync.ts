@@ -208,8 +208,29 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     })
   }
 
+  /**
+   * The TUI session cache can still be filling when the startup sync runs, so
+   * a session that is already on this PC can look missing. The server is the
+   * authority; importing an existing session would fail with a conflict.
+   */
+  async function existsOnServer(sessionID: string): Promise<boolean> {
+    try {
+      await context.client.session.get({ sessionID })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async function importEntry(row: PortableRow): Promise<PortableActionResult> {
     return exclusive(row.entry.sessionID, async () => {
+      if (await existsOnServer(row.entry.sessionID)) {
+        await context.data.session.sync(row.entry.sessionID).catch(() => {})
+        throw new Error(
+          "This conversation already exists on this PC. Run /portable again to see its state",
+        )
+      }
+
       const file = (await context.client.rpc(Portable).read({
         sessionID: row.entry.sessionID,
       })) as TransferResponse
@@ -400,6 +421,12 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     for (const row of view.rows) {
       if (disposed) return
       if (row.status !== "import") continue
+      // A slow session load can make an existing conversation look missing.
+      // Importing it would only conflict, so adopt the server copy instead.
+      if (await existsOnServer(row.entry.sessionID)) {
+        await context.data.session.sync(row.entry.sessionID).catch(() => {})
+        continue
+      }
       try {
         await importEntry(row)
       } catch (error) {
@@ -411,12 +438,23 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     const fresh = await scan()
     if (disposed) return
     for (const row of fresh.rows) {
-      if (row.status !== "in-sync") continue
       const id = row.entry.sessionID
-      if (syncState[id]) continue
-      await updateSyncState((draft) => {
-        draft[id] = nextState(row.entry.updatedAt, row.localUpdatedAt ?? row.entry.updatedAt)
-      })
+      if (row.status === "in-sync") {
+        if (syncState[id]) continue
+        await updateSyncState((draft) => {
+          draft[id] = nextState(row.entry.updatedAt, row.localUpdatedAt ?? row.entry.updatedAt)
+        })
+        continue
+      }
+      // A turn that ended just before the TUI closed may not have reached the
+      // file. Push it now, without ever overwriting a file that moved on.
+      if (row.status === "push" && context.data.session.status(id) !== "running") {
+        try {
+          await push(row)
+        } catch (error) {
+          warnOnce(id, errorText(error))
+        }
+      }
     }
     ensureTabs(fresh)
   }

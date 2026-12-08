@@ -23,7 +23,7 @@ export const portableTweak = defineTweak({
       id: "startup",
       title: "Startup sync",
       description:
-        "Import portable conversations that are in the repository but not on this PC when the TUI starts.",
+        "Import portable conversations that are missing on this PC and export local changes when the TUI starts.",
       category: "General",
       kind: "boolean",
       default: true,

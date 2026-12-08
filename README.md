@@ -207,15 +207,16 @@ opens them through the normal route. The file lives with the code, so the usual 
 move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
 commit and push.
 
-At startup, conversations present in the repository but not on this PC are imported. When a portable conversation goes
-idle, its file is exported again, unless the file changed in the meantime; then the row waits for an explicit update
-instead of overwriting another machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`.
-`Keep both` forks the local conversation and then takes the repository version, so neither side is lost. Replacing the
-current conversation or a running one is refused, and a recovery copy is written before a replacement starts.
+At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
+reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
+unless the file changed in the meantime; then the row waits for an explicit update instead of overwriting another
+machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local
+conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
+running one is refused, and a recovery copy is written before a replacement starts.
 
 The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
 data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
-and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup import, and the idle export.
+and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.
