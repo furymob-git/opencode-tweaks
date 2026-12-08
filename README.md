@@ -11,8 +11,9 @@ optional, and the defaults stay exactly where they are.
 
 ## Status
 
-Early development. The `/tweaks` menu, the OpenCode Go quota sidebar, the `/quota` history report, and `/spend` are in
-place. Both the tweak list and the configuration format may change before the first stable release.
+Early development. The `/tweaks` menu, the OpenCode Go quota sidebar, the `/quota` history report, `/spend`, and
+portable conversations are in place. Both the tweak list and the configuration format may change before the first
+stable release.
 
 ## Principles
 
@@ -100,14 +101,15 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 ## Tweaks
 
-| Tweak    | What it does                                             | Default |
-| -------- | -------------------------------------------------------- | ------- |
-| `quota`  | Provider quota, daily budget, and the `/quota` report.   | On      |
-| `limits` | Ask before a turn once the daily budget is spent.        | Off     |
-| `spend`  | `/spend` spending report for recent sessions.            | On      |
-| `tokens` | Token usage per turn, plus session totals at the bottom. | On      |
-| `cost`   | Cost per turn, plus session totals at the bottom.        | On      |
-| `model`  | Current model list price and peak state in the sidebar.  | On      |
+| Tweak      | What it does                                                     | Default |
+| ---------- | ---------------------------------------------------------------- | ------- |
+| `quota`    | Provider quota, daily budget, and the `/quota` report.           | On      |
+| `limits`   | Ask before a turn once the daily budget is spent.                | Off     |
+| `spend`    | `/spend` spending report for recent sessions.                    | On      |
+| `portable` | Conversations stored in the repository and reopened on every PC. | On      |
+| `tokens`   | Token usage per turn, plus session totals at the bottom.         | On      |
+| `cost`     | Cost per turn, plus session totals at the bottom.                | On      |
+| `model`    | Current model list price and peak state in the sidebar.          | On      |
 
 ### Quota
 
@@ -192,6 +194,31 @@ models, with a `+N more` line for the rest. `Window` picks the opening window, a
 The report covers the sessions the TUI lists, subagents included, and reads the hundred most recently updated ones in
 the window. A session whose messages are not loaded yet is synced when the dialog opens; a failed sync keeps whatever
 messages were already there, so a session that has never been opened may contribute only its loaded turns.
+
+### Portable conversations
+
+`/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
+conversation: `make portable` exports it to `.opencode/portable/<sessionID>.json`, and `stop syncing` removes the file
+and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
+`synced`, `push`, `update`, `conflict`, `pull`, or `broken`.
+
+Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
+opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
+move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
+commit and push.
+
+At startup, conversations present in the repository but not on this PC are imported. When a portable conversation goes
+idle, its file is exported again, unless the file changed in the meantime; then the row waits for an explicit update
+instead of overwriting another machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`.
+`Keep both` forks the local conversation and then takes the repository version, so neither side is lost. Replacing the
+current conversation or a running one is refused, and a recovery copy is written before a replacement starts.
+
+The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
+data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
+and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup import, and the idle export.
+
+Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
+subagent sessions is not replaced automatically.
 
 ### Tokens
 
@@ -291,7 +318,7 @@ plugin (see Install) and let the config watcher reload it. If a change is not pi
 
 ```text
 src/
-  index.ts          server entry: quota RPC registration
+  index.ts          server entry: quota and portable RPC registration
   rpc.ts            typed RPC contract
   quota/
     service.ts      credential lookup and quota fetch
@@ -301,6 +328,10 @@ src/
     format.ts       percents, reset times, and bars
   spend/
     report.ts       window bounds, sums, and per-model split
+  portable/
+    format.ts       portable file format, paths, and validation
+    sync.ts         sync decision between the file and the local session
+    store.ts        scan, temporary-file writes, and recovery files
   usage/
     messages.ts     message shape and turn selection
     tokens.ts       token sums and formatting
@@ -321,6 +352,9 @@ src/
     limits.ts       daily budget check definition
     spend.ts        spend tweak definition
     spend-dialog.tsx /spend report dialog
+    portable.ts     portable tweak definition
+    portable-sync.ts import, export, conflicts, and tab placement
+    portable-dialog.tsx /portable list and conflict resolution
     tokens.ts       token tweak definition
     cost.ts         cost tweak definition
     model.ts        model tweak definition
