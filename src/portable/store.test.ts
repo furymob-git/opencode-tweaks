@@ -1,0 +1,136 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { type PortableTransfer, portableDirectory, portablePath } from "./format"
+import { createPortableStore } from "./store"
+
+const directories: string[] = []
+
+async function workspace(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), "opencode-tweaks-store-"))
+  directories.push(directory)
+  return directory
+}
+
+function transfer(id = "ses_test", updated = 10): PortableTransfer {
+  return {
+    info: {
+      id,
+      projectID: "project",
+      title: `Conversation ${id}`,
+      time: { created: 1, updated },
+      location: { directory: "C:\\work" },
+    },
+    messages: [{ id: "msg_1" }],
+  }
+}
+
+afterEach(async () => {
+  for (const directory of directories.splice(0)) {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+describe("createPortableStore", () => {
+  it("starts empty when the folder does not exist", async () => {
+    const store = createPortableStore(await workspace())
+    await expect(store.scan()).resolves.toMatchObject({ entries: [] })
+  })
+
+  it("writes, scans, and reads a conversation", async () => {
+    const root = await workspace()
+    const store = createPortableStore(root)
+    const written = await store.write(transfer())
+    expect(written.path).toBe(portablePath(root, "ses_test"))
+
+    const scan = await store.scan()
+    expect(scan.entries).toHaveLength(1)
+    expect(scan.entries[0]).toMatchObject({
+      sessionID: "ses_test",
+      title: "Conversation ses_test",
+      updatedAt: 10,
+      status: "ok",
+    })
+
+    const read = await store.read("ses_test")
+    expect(read.data?.info.id).toBe("ses_test")
+    expect(read.data?.messages).toHaveLength(1)
+  })
+
+  it("reports a file that is not valid JSON", async () => {
+    const root = await workspace()
+    const path = portablePath(root, "ses_broken")
+    await mkdir(portableDirectory(root), { recursive: true })
+    await writeFile(path, "{", "utf8")
+
+    const store = createPortableStore(root)
+    const scan = await store.scan()
+    expect(scan.entries[0]).toMatchObject({ sessionID: "ses_broken", status: "invalid" })
+    expect((await store.read("ses_broken")).error).toBeDefined()
+  })
+
+  it("refuses to overwrite a broken file unless forced", async () => {
+    const root = await workspace()
+    await mkdir(portableDirectory(root), { recursive: true })
+    await writeFile(portablePath(root, "ses_test"), "{", "utf8")
+    const store = createPortableStore(root)
+
+    await expect(store.write(transfer())).rejects.toThrow("invalid")
+    await expect(store.write(transfer(), { force: true })).resolves.toMatchObject({
+      path: portablePath(root, "ses_test"),
+    })
+    expect((await store.scan()).entries[0]?.status).toBe("ok")
+  })
+
+  it("refuses a first export when the file already exists", async () => {
+    const store = createPortableStore(await workspace())
+    await store.write(transfer())
+    await expect(store.write(transfer(), { createOnly: true })).rejects.toThrow("already exists")
+  })
+
+  it("refuses a write when the file changed since it was read", async () => {
+    const root = await workspace()
+    const store = createPortableStore(root)
+    await store.write(transfer("ses_test", 10))
+
+    await store.write(transfer("ses_test", 12), { expectedUpdatedAt: 10 })
+    const after = await store.read("ses_test")
+    expect(after.data?.info.time.updated).toBe(12)
+    await expect(store.write(transfer("ses_test", 13), { expectedUpdatedAt: 10 })).rejects.toThrow(
+      "changed",
+    )
+  })
+
+  it("removes a file and guards against a newer one", async () => {
+    const root = await workspace()
+    const store = createPortableStore(root)
+    await store.write(transfer("ses_test", 10))
+
+    await expect(store.remove("ses_test", { expectedUpdatedAt: 12 })).rejects.toThrow("changed")
+    await expect(store.remove("ses_test", { expectedUpdatedAt: 10 })).resolves.toEqual({
+      removed: true,
+    })
+    await expect(store.remove("ses_test")).resolves.toEqual({ removed: false })
+  })
+
+  it("writes a recovery file that the native import can read", async () => {
+    const store = createPortableStore(await workspace())
+    const recovery = await store.recovery(transfer())
+    const text = await readFile(recovery.path, "utf8")
+    expect(JSON.parse(text)).toEqual(transfer())
+
+    await store.cleanup(recovery.path)
+    await expect(readFile(recovery.path, "utf8")).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it("does not clean a path outside the recovery folder", async () => {
+    const root = await workspace()
+    const path = join(root, "keep.json")
+    await writeFile(path, "keep", "utf8")
+
+    const store = createPortableStore(root)
+    await store.cleanup(path)
+    await expect(readFile(path, "utf8")).resolves.toBe("keep")
+  })
+})
