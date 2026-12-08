@@ -135,6 +135,11 @@ on every refresh.
 settings choose which weekdays count; every day counts by default, and a day left off gets no budget and shows `rest` on
 the row. The budget resets at local midnight, and a changed provider reset or workday pattern starts a fresh one.
 
+`Budget check` is off by default. When it is on, the first turn started after the day's share is spent shows a dialog:
+`Keep going` leaves the turn running and dismisses the check for the rest of the day, `Stop turn` interrupts that turn,
+and `esc` leaves it running and dismisses the check the same way. It fires at most once per provider and day, only while
+the panel and `Daily budget` are on, and it never blocks a turn on its own.
+
 ### Quota history
 
 `/quota` opens a daily report for the quota window the sidebar follows. It records one reading per day and lists the

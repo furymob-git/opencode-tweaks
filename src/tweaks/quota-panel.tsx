@@ -6,6 +6,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import { barParts, errorText, formatPercent, formatReset, levelOf } from "../quota/format"
 import { type HistoryEntry, recordHistory } from "../quota/history"
 import {
+  budgetSpent,
   dayKey,
   endOfDay,
   exactRemaining,
@@ -43,6 +44,7 @@ const PROVIDER_TAB = quotaSetting("providerTab")
 const ONLY_CURRENT = quotaSetting("onlyCurrentModel")
 const DAILY_BUDGET = quotaSetting("dailyBudget")
 const RESERVE = quotaSetting("reserve")
+const BUDGET_CHECK = quotaSetting("budgetCheck")
 const HISTORY = quotaSetting("history")
 /** Workday settings ordered like `Date#getDay`, with Sunday first. */
 const WORKDAYS = [
@@ -66,12 +68,24 @@ const FEEDBACK = {
   low: "error",
 } as const
 
-export function QuotaPanel(props: { readonly context: Context; readonly store: SettingsStore }) {
+export function QuotaPanel(props: {
+  readonly context: Context
+  readonly store: SettingsStore
+  /** The session on screen, whose turns the budget check can stop. */
+  readonly sessionID: string
+  /** False while one of the plugin's own dialogs is open, so they never overlap. */
+  readonly canPrompt: () => boolean
+}) {
   const enabled = () => props.store.read(quotaTweak, ENABLED).value === true
 
   return (
     <Show when={enabled()}>
-      <QuotaBody context={props.context} store={props.store} />
+      <QuotaBody
+        context={props.context}
+        store={props.store}
+        sessionID={props.sessionID}
+        canPrompt={props.canPrompt}
+      />
     </Show>
   )
 }
@@ -81,7 +95,12 @@ export function QuotaPanel(props: { readonly context: Context; readonly store: S
  * snapshot, and a provider it cannot read comes back as nothing. The panel
  * therefore names no provider itself.
  */
-function QuotaBody(props: { readonly context: Context; readonly store: SettingsStore }) {
+function QuotaBody(props: {
+  readonly context: Context
+  readonly store: SettingsStore
+  readonly sessionID: string
+  readonly canPrompt: () => boolean
+}) {
   const theme = () => props.context.theme
   const dimensions = useTerminalDimensions()
   const [snapshots, setSnapshots] = createSignal<readonly QuotaSnapshot[]>([])
@@ -92,9 +111,11 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
 
   let root: BoxRenderable | undefined
   let refreshing = false
+  let asking = false
   let stopped = false
   let poll: ReturnType<typeof setTimeout> | undefined
   let tick: ReturnType<typeof setInterval> | undefined
+  let stopExecution: (() => void) | undefined
 
   // The slot does not publish its width, so measure the rendered panel after layout.
   createEffect(() => {
@@ -113,6 +134,7 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   const onlyCurrent = () => props.store.read(quotaTweak, ONLY_CURRENT).value === true
 
   const dailyBudget = createMemo(() => props.store.read(quotaTweak, DAILY_BUDGET).value === true)
+  const budgetCheck = createMemo(() => props.store.read(quotaTweak, BUDGET_CHECK).value === true)
   const reserve = createMemo(() => {
     const value = props.store.read(quotaTweak, RESERVE).value
     return typeof value === "number" ? value : 0
@@ -190,6 +212,79 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   }
 
   /**
+   * A provider whose share of the day is gone and that has not been asked
+   * today. The first one in the list wins, so several providers ask once each.
+   */
+  function overdueBudget(): BudgetCheck | undefined {
+    for (const snapshot of snapshots()) {
+      const window = longestWindow(snapshot.windows)
+      if (!window) continue
+
+      const key = paceKey(snapshot.providerID, window.key)
+      const entry = pace[key]
+      if (!entry || entry.asked === true) continue
+      if (!budgetSpent(entry, exactRemaining(window))) continue
+
+      return {
+        key,
+        allowance: entry.allowance,
+        window: window.key,
+        provider: snapshot.provider,
+      }
+    }
+    return undefined
+  }
+
+  /** The budget check offered when a turn starts after the share is spent. */
+  async function checkBudget() {
+    if (asking || stopped) return
+    if (!props.canPrompt() || !dailyBudget() || !budgetCheck()) return
+
+    const overdue = overdueBudget()
+    if (!overdue) return
+
+    // Mark before the dialog, so a second turn cannot open a second one.
+    asking = true
+
+    try {
+      await updatePace((draft) => {
+        const entry = draft[overdue.key]
+        if (entry) draft[overdue.key] = { ...entry, asked: true }
+      })
+
+      const keep = await props.context.ui.dialog.confirm({
+        title: "Daily budget spent",
+        message: `${overdue.provider} has used today's ${formatPercent(overdue.allowance, decimals())} share of the ${overdue.window} quota. Keep going, or stop this turn?`,
+        label: { confirm: "Keep going", cancel: "Stop turn" },
+      })
+      // Esc means neither choice; only the explicit Stop stops the turn.
+      if (keep === false) await stopTurn()
+    } catch (problem) {
+      if (!stopped) {
+        props.context.ui.toast.show({
+          variant: "error",
+          title: "Budget check",
+          message: errorText(problem),
+        })
+      }
+    } finally {
+      asking = false
+    }
+  }
+
+  async function stopTurn() {
+    try {
+      await props.context.client.session.interrupt({ sessionID: props.sessionID })
+    } catch (problem) {
+      props.context.ui.toast.show({
+        variant: "error",
+        title: "Budget check",
+        message: errorText(problem),
+      })
+    }
+  }
+
+  /**
    * The provider whose quota the panel follows. `undefined` asks the server for
    * every provider it can read, which is what turning the setting off means.
    */
@@ -241,12 +336,18 @@ function QuotaBody(props: { readonly context: Context; readonly store: SettingsS
   onMount(() => {
     void cycle()
     tick = setInterval(() => setNow(Date.now()), 30_000)
+    // A turn starting is the one moment the check is useful: there is a turn
+    // to stop, and the user is about to spend more of the month.
+    stopExecution = props.context.data.on("session.execution.started", (event) => {
+      if (event.data.sessionID === props.sessionID) void checkBudget()
+    })
   })
 
   onCleanup(() => {
     stopped = true
     if (poll) clearTimeout(poll)
     if (tick) clearInterval(tick)
+    stopExecution?.()
   })
 
   const showReset = createMemo(() => props.store.read(quotaTweak, SHOW_RESET).value === true)
@@ -437,6 +538,14 @@ function QuotaSection(props: {
 interface DayBudget {
   readonly progress: PaceProgress
   readonly rest: boolean
+}
+
+/** One provider whose share of the day is gone, waiting for the check. */
+interface BudgetCheck {
+  readonly key: string
+  readonly allowance: number
+  readonly window: string
+  readonly provider: string
 }
 
 function paceKey(providerID: string, windowKey: string): string {

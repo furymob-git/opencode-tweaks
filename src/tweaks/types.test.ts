@@ -170,6 +170,7 @@ describe("quotaTweak", () => {
       "onlyCurrentModel",
       "dailyBudget",
       "reserve",
+      "budgetCheck",
       "workMon",
       "workTue",
       "workWed",
@@ -187,6 +188,10 @@ describe("quotaTweak", () => {
     const reserve = quotaTweak.settings.find((setting) => setting.id === "reserve")
     expect(budget?.default).toBe(true)
     expect(reserve?.default).toBe(0)
+
+    const check = quotaTweak.settings.find((setting) => setting.id === "budgetCheck")
+    expect(check?.kind).toBe("boolean")
+    expect(check?.default).toBe(false)
 
     const decimals = quotaTweak.settings.find((setting) => setting.id === "percentDecimals")
     expect(decimals?.kind).toBe("select")

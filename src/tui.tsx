@@ -22,7 +22,14 @@ export default Plugin.define({
 
     context.ui.slot({
       append: "sidebar.content",
-      render: () => <QuotaPanel context={context} store={store} />,
+      render: (input) => (
+        <QuotaPanel
+          context={context}
+          store={store}
+          sessionID={input.sessionID}
+          canPrompt={() => !dialogOpen}
+        />
+      ),
     })
 
     context.ui.slot({

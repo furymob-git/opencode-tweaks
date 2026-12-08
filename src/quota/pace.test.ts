@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  budgetSpent,
   dailyAllowance,
   dayKey,
   endOfDay,
@@ -115,6 +116,17 @@ describe("paceProgress", () => {
 
   it("ignores a percentage that went back up", () => {
     expect(paceProgress(entry, 99).spent).toBe(0)
+  })
+
+  it("reports the day spent once its allowance is gone", () => {
+    expect(budgetSpent(entry, 93)).toBe(false)
+    expect(budgetSpent(entry, 92.8)).toBe(true)
+    expect(budgetSpent(entry, 90)).toBe(true)
+  })
+
+  it("never reports a rest day spent", () => {
+    const rest = { ...entry, allowance: 0 }
+    expect(budgetSpent(rest, 0)).toBe(false)
   })
 })
 
