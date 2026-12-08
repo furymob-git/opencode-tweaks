@@ -1,6 +1,9 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { openTweaksMenu } from "./tweaks/menu"
 import { ModelPanel } from "./tweaks/model-panel"
+import { portableSetting, portableTweak } from "./tweaks/portable"
+import { openPortableDialog } from "./tweaks/portable-dialog"
+import { startPortable } from "./tweaks/portable-sync"
 import { quotaSetting, quotaTweak } from "./tweaks/quota"
 import { openQuotaDialog } from "./tweaks/quota-dialog"
 import { QuotaPanel } from "./tweaks/quota-panel"
@@ -12,12 +15,14 @@ import { UsageInline, UsageStatus } from "./tweaks/usage-slots"
 
 const SPEND_ENABLED = spendSetting("enabled")
 const QUOTA_HISTORY = quotaSetting("history")
+const PORTABLE_ENABLED = portableSetting("enabled")
 
 export default Plugin.define({
   id: "opencode-tweaks.tui",
   setup(context) {
     const store = createSettingsStore(context)
     const usage = createUsageInjector(context)
+    const portable = startPortable(context, store)
     let dialogOpen = false
 
     context.ui.slot({
@@ -128,9 +133,37 @@ export default Plugin.define({
             }
           },
         },
+        {
+          id: "opencode-tweaks.portable",
+          title: "Portable conversations",
+          description: "Store this conversation in the repository and reopen it on every PC",
+          group: "Tweaks",
+          palette: true,
+          slash: { name: "portable" },
+          enabled: () => store.read(portableTweak, PORTABLE_ENABLED).value === true,
+          run: async () => {
+            if (dialogOpen) return
+
+            dialogOpen = true
+            try {
+              await openPortableDialog(context, portable)
+            } catch (error) {
+              context.ui.toast.show({
+                variant: "error",
+                title: "Portable",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            } finally {
+              dialogOpen = false
+            }
+          },
+        },
       ],
     }))
 
-    return () => usage.dispose()
+    return () => {
+      portable.dispose()
+      usage.dispose()
+    }
   },
 })

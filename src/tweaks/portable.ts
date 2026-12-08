@@ -1,0 +1,66 @@
+import { defineTweak, type TweakSetting } from "./types"
+
+/**
+ * A portable conversation is one JSON file in the workspace, kept in the
+ * repository so another PC can import it. The file is the marker: removing it
+ * stops the sync and leaves the conversation on this PC.
+ */
+export const portableTweak = defineTweak({
+  id: "portable",
+  title: "Portable conversations",
+  description: "Store conversations in the repository and reopen them as tabs on every PC.",
+  category: "Sessions",
+  settings: [
+    {
+      id: "enabled",
+      title: "Enabled",
+      description: "Show /portable and sync portable conversation files.",
+      category: "General",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "startup",
+      title: "Startup sync",
+      description:
+        "Import portable conversations that are missing on this PC and export local changes when the TUI starts.",
+      category: "General",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "auto",
+      title: "Auto export",
+      description:
+        "Rewrite a portable conversation's file when it goes idle, so the repository copy follows the conversation.",
+      category: "General",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "sanitize",
+      title: "Sanitize",
+      description:
+        "Redact sensitive transcript and file data when exporting. The local conversation is untouched.",
+      category: "Export",
+      kind: "boolean",
+      default: false,
+    },
+    {
+      id: "tabs",
+      title: "Keep in tabs",
+      description:
+        "Open portable conversations as tabs and keep them in front of the other tabs. Requires session tabs.",
+      category: "Display",
+      kind: "boolean",
+      default: true,
+    },
+  ],
+})
+
+/** One setting of the portable tweak, for the command and the sync. */
+export function portableSetting(id: string): TweakSetting {
+  const found = portableTweak.settings.find((item) => item.id === id)
+  if (!found) throw new Error(`Portable setting "${id}" is missing`)
+  return found
+}
