@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { costTweak } from "./cost"
 import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
+import { portableTweak } from "./portable"
 import { quotaTweak } from "./quota"
 import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
@@ -342,6 +343,22 @@ describe("modelTweak", () => {
       peakOnly: false,
       align: "right",
       free: "reference",
+    })
+  })
+})
+
+describe("portableTweak", () => {
+  it("imports, exports, and keeps portables in tabs by default", () => {
+    const defaults = Object.fromEntries(
+      portableTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+
+    expect(defaults).toEqual({
+      enabled: true,
+      startup: true,
+      auto: true,
+      sanitize: false,
+      tabs: true,
     })
   })
 })

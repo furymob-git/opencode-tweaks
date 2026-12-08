@@ -1,0 +1,491 @@
+import type { Context } from "@opencode/plugin/tui/context"
+import type { PortableEntry, PortableTransfer } from "../portable/format"
+import { decideSync, nextState, type SyncDecision, type SyncState } from "../portable/sync"
+import { errorText } from "../quota/format"
+import { Portable } from "../rpc"
+import { portableSetting, portableTweak } from "./portable"
+import type { SettingsStore } from "./settings"
+
+export interface PortableRow {
+  readonly entry: PortableEntry
+  readonly localUpdatedAt?: number
+  readonly status: SyncDecision | "invalid"
+}
+
+export interface PortableScanView {
+  readonly directory: string
+  readonly rows: readonly PortableRow[]
+}
+
+export interface PortableSyncResult {
+  readonly scan: PortableScanView
+  readonly imported: number
+  readonly pushed: number
+  readonly conflicts: number
+  readonly errors: readonly string[]
+}
+
+export interface PortableActionResult {
+  readonly path?: string
+  readonly warning?: string
+  readonly sessionID?: string
+}
+
+export interface PortableController {
+  scan(): Promise<PortableScanView>
+  sync(): Promise<PortableSyncResult>
+  make(sessionID: string): Promise<PortableActionResult>
+  unmake(row: PortableRow): Promise<PortableActionResult>
+  push(row: PortableRow, force?: boolean): Promise<PortableActionResult>
+  pull(row: PortableRow): Promise<PortableActionResult>
+  keepBoth(row: PortableRow): Promise<PortableActionResult>
+  importEntry(row: PortableRow): Promise<PortableActionResult>
+  open(sessionID: string): void
+  dispose(): void
+}
+
+type TransferResponse = {
+  readonly data?: PortableTransfer
+  readonly error?: string
+}
+
+type ImportInput = Parameters<Context["client"]["experimental"]["session"]["import"]>[0]
+
+/**
+ * The TUI half of portable conversations: it owns the native export/import
+ * calls, the sync state, and the tab placement. File access stays behind the
+ * Portable RPC so the server remains the only part that touches the workspace.
+ */
+export function startPortable(context: Context, store: SettingsStore): PortableController {
+  const [syncState, updateSyncState] = context.storage.store<Record<string, SyncState>>(
+    "portable-sync",
+    { initial: {} },
+  )
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const busy = new Set<string>()
+  const warned = new Set<string>()
+  let disposed = false
+
+  const setting = (id: string) => store.read(portableTweak, portableSetting(id)).value
+  const enabled = () => setting("enabled") === true
+  const startup = () => setting("startup") === true
+  const auto = () => setting("auto") === true
+  const sanitize = () => setting("sanitize") === true
+  const tabsSetting = () => setting("tabs") === true
+  const tabsOn = () => tabsSetting() && context.ui.tabs.enabled()
+
+  function toast(variant: "info" | "success" | "warning" | "error", message: string): void {
+    context.ui.toast.show({ variant, title: "Portable", message })
+  }
+
+  function warnOnce(sessionID: string, message: string): void {
+    const key = `${sessionID}:${message}`
+    if (warned.has(key)) return
+    warned.add(key)
+    toast("warning", message)
+  }
+
+  function tabsWarning(): string | undefined {
+    if (!tabsSetting() || context.ui.tabs.enabled()) return undefined
+    return "This conversation is now portable. Session tabs are disabled, so open it from /portable"
+  }
+
+  async function scan(): Promise<PortableScanView> {
+    const result = (await context.client.rpc(Portable).scan({})) as {
+      directory: string
+      entries: PortableEntry[]
+    }
+
+    const rows = (result.entries ?? []).map<PortableRow>((entry) => {
+      if (entry.status === "invalid") return { entry, status: "invalid" }
+      const local = context.data.session.get(entry.sessionID)
+      return {
+        entry,
+        localUpdatedAt: local?.time.updated,
+        status: decideSync({
+          state: syncState[entry.sessionID],
+          fileUpdatedAt: entry.updatedAt,
+          localUpdatedAt: local?.time.updated,
+        }),
+      }
+    })
+
+    return { directory: result.directory, rows }
+  }
+
+  async function exportSession(sessionID: string): Promise<PortableTransfer> {
+    const data = await context.client.experimental.session.export({
+      sessionID,
+      sanitize: sanitize(),
+    })
+    // The client returns the native transfer; the local type narrows the
+    // fields the plugin relies on and keeps the rest in the index signature.
+    return data as unknown as PortableTransfer
+  }
+
+  async function importSession(data: PortableTransfer): Promise<string> {
+    const location = await context.client.location.get()
+    const input = {
+      info: {
+        ...data.info,
+        projectID: location.project.id,
+        location: { directory: location.directory },
+      },
+      messages: [...data.messages],
+      location: { directory: location.directory },
+    }
+
+    const imported = await context.client.experimental.session.import(
+      input as unknown as ImportInput,
+    )
+    await context.data.session.sync(imported.id)
+    return imported.id
+  }
+
+  async function exclusive<Value>(sessionID: string, action: () => Promise<Value>): Promise<Value> {
+    if (busy.has(sessionID)) throw new Error("This conversation is already being synced")
+    busy.add(sessionID)
+    try {
+      return await action()
+    } finally {
+      busy.delete(sessionID)
+    }
+  }
+
+  async function make(sessionID: string): Promise<PortableActionResult> {
+    return exclusive(sessionID, async () => {
+      const session = context.data.session.get(sessionID)
+      if (!session) throw new Error("The conversation is not loaded")
+      if (session.parentID) throw new Error("Only root conversations can be portable")
+
+      const data = await exportSession(sessionID)
+      const written = (await context.client.rpc(Portable).write({
+        data,
+        createOnly: true,
+      })) as { path: string }
+      await updateSyncState((draft) => {
+        draft[sessionID] = nextState(data.info.time.updated, data.info.time.updated)
+      })
+
+      const warning = tabsWarning()
+      if (tabsOn()) {
+        context.ui.tabs.open(sessionID)
+        context.ui.tabs.move(sessionID, 0)
+      }
+      return { path: written.path, warning }
+    })
+  }
+
+  async function unmake(row: PortableRow): Promise<PortableActionResult> {
+    return exclusive(row.entry.sessionID, async () => {
+      const result = (await context.client.rpc(Portable).remove({
+        sessionID: row.entry.sessionID,
+        expectedUpdatedAt: row.entry.updatedAt,
+      })) as { removed: boolean }
+
+      await updateSyncState((draft) => {
+        delete draft[row.entry.sessionID]
+      })
+      return {
+        warning: result.removed ? undefined : "There was no portable file to remove",
+      }
+    })
+  }
+
+  async function push(row: PortableRow, force = false): Promise<PortableActionResult> {
+    return exclusive(row.entry.sessionID, async () => {
+      const data = await exportSession(row.entry.sessionID)
+      const written = (await context.client.rpc(Portable).write({
+        data,
+        force,
+        expectedUpdatedAt: force ? undefined : row.entry.updatedAt,
+      })) as { path: string }
+
+      await updateSyncState((draft) => {
+        draft[row.entry.sessionID] = nextState(data.info.time.updated, data.info.time.updated)
+      })
+      return { path: written.path }
+    })
+  }
+
+  async function importEntry(row: PortableRow): Promise<PortableActionResult> {
+    return exclusive(row.entry.sessionID, async () => {
+      const file = (await context.client.rpc(Portable).read({
+        sessionID: row.entry.sessionID,
+      })) as TransferResponse
+      if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
+
+      const imported = await importSession(file.data)
+      await updateSyncState((draft) => {
+        draft[imported] = nextState(row.entry.updatedAt, row.entry.updatedAt)
+      })
+
+      if (tabsOn()) {
+        context.ui.tabs.open(imported)
+        context.ui.tabs.move(imported, 0)
+      }
+      return { sessionID: imported }
+    })
+  }
+
+  function assertReplaceable(row: PortableRow): void {
+    const id = row.entry.sessionID
+    if (context.data.session.status(id) === "running") {
+      throw new Error("Wait for the conversation to finish before replacing it")
+    }
+    const route = context.ui.router.current()
+    if (route.type === "session" && route.sessionID === id) {
+      throw new Error("Open another conversation before replacing this one")
+    }
+    if (context.data.session.family(id).length > 1) {
+      throw new Error(
+        "This conversation has subagent sessions, so it cannot be replaced automatically",
+      )
+    }
+  }
+
+  async function pull(row: PortableRow): Promise<PortableActionResult> {
+    const id = row.entry.sessionID
+    const session = context.data.session.get(id)
+    if (!session) return importEntry(row)
+
+    return exclusive(id, async () => {
+      assertReplaceable(row)
+
+      const local = await exportSession(id)
+      const file = (await context.client.rpc(Portable).read({
+        sessionID: id,
+      })) as TransferResponse
+      if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
+
+      const recovery = (await context.client.rpc(Portable).recovery({
+        data: local,
+      })) as { path: string }
+
+      try {
+        await context.client.session.remove({ sessionID: id })
+        await importSession(file.data)
+      } catch (error) {
+        try {
+          await importSession(local)
+        } catch {
+          throw new Error(
+            `The repository version could not be imported and the local copy could not be restored. Recovery file: ${recovery.path}. ${errorText(error)}`,
+          )
+        }
+        throw new Error(
+          `The repository version could not be imported. The local copy was restored. ${errorText(error)}`,
+        )
+      }
+
+      // The conversation is back; a leftover recovery file is harmless.
+      await context.client
+        .rpc(Portable)
+        .cleanup({ path: recovery.path })
+        .catch(() => {})
+      await updateSyncState((draft) => {
+        draft[id] = nextState(row.entry.updatedAt, row.entry.updatedAt)
+      })
+      if (tabsOn()) {
+        context.ui.tabs.open(id)
+        context.ui.tabs.move(id, 0)
+      }
+      return { sessionID: id }
+    })
+  }
+
+  async function keepBoth(row: PortableRow): Promise<PortableActionResult> {
+    const session = context.data.session.get(row.entry.sessionID)
+    if (!session) throw new Error("The conversation is not loaded")
+    assertReplaceable(row)
+
+    const title = session.title?.trim() || "Untitled conversation"
+    const fork = await context.client.session.fork({ sessionID: row.entry.sessionID })
+    try {
+      await context.client.session.update({
+        sessionID: fork.id,
+        title: `${title} (local copy)`,
+      })
+    } catch {
+      // The fork is the copy that matters; its default title is still usable.
+    }
+
+    const result = await pull(row)
+    if (tabsOn()) context.ui.tabs.open(fork.id)
+    return {
+      ...result,
+      warning: `The local copy is now "${title} (local copy)". The original now matches the repository.`,
+    }
+  }
+
+  function ensureTabs(view: PortableScanView): void {
+    if (!tabsOn()) return
+
+    let index = 0
+    for (const row of view.rows) {
+      if (row.status === "invalid") continue
+      if (!context.data.session.get(row.entry.sessionID)) continue
+      context.ui.tabs.open(row.entry.sessionID)
+      context.ui.tabs.move(row.entry.sessionID, index)
+      index += 1
+    }
+  }
+
+  async function sync(): Promise<PortableSyncResult> {
+    const view = await scan()
+    const errors: string[] = []
+    let imported = 0
+    let pushed = 0
+    let conflicts = 0
+
+    for (const row of view.rows) {
+      const id = row.entry.sessionID
+
+      if (row.status === "invalid") continue
+
+      if (row.status === "import") {
+        try {
+          await importEntry(row)
+          imported += 1
+        } catch (error) {
+          errors.push(errorText(error))
+        }
+        continue
+      }
+
+      if (row.status === "in-sync") {
+        if (!syncState[id]) {
+          await updateSyncState((draft) => {
+            draft[id] = nextState(row.entry.updatedAt, row.localUpdatedAt ?? row.entry.updatedAt)
+          })
+        }
+        continue
+      }
+
+      if (row.status === "push") {
+        // A running turn is still changing the transcript; the idle handler
+        // exports it once the turn is complete.
+        if (context.data.session.status(id) === "running") continue
+        try {
+          await push(row)
+          pushed += 1
+        } catch (error) {
+          errors.push(errorText(error))
+        }
+        continue
+      }
+
+      // A newer repository file is never pulled over a local session without
+      // the explicit choice in the dialog; the tab may hold unsaved input.
+      conflicts += 1
+    }
+
+    const fresh = await scan()
+    ensureTabs(fresh)
+    return { scan: fresh, imported, pushed, conflicts, errors }
+  }
+
+  function open(sessionID: string): void {
+    if (context.ui.tabs.enabled()) {
+      context.ui.tabs.focus(sessionID)
+      return
+    }
+    context.ui.router.navigate({ type: "session", sessionID })
+  }
+
+  async function startupSync(): Promise<void> {
+    if (disposed || !enabled() || !startup()) return
+
+    const view = await scan()
+    for (const row of view.rows) {
+      if (disposed) return
+      if (row.status !== "import") continue
+      try {
+        await importEntry(row)
+      } catch (error) {
+        warnOnce(row.entry.sessionID, errorText(error))
+      }
+    }
+
+    if (disposed) return
+    const fresh = await scan()
+    if (disposed) return
+    for (const row of fresh.rows) {
+      if (row.status !== "in-sync") continue
+      const id = row.entry.sessionID
+      if (syncState[id]) continue
+      await updateSyncState((draft) => {
+        draft[id] = nextState(row.entry.updatedAt, row.localUpdatedAt ?? row.entry.updatedAt)
+      })
+    }
+    ensureTabs(fresh)
+  }
+
+  async function autoExport(sessionID: string): Promise<void> {
+    if (!enabled() || !auto()) return
+    if (disposed || busy.has(sessionID)) return
+    const session = context.data.session.get(sessionID)
+    if (!session || session.parentID) return
+
+    try {
+      const view = await scan()
+      const row = view.rows.find((item) => item.entry.sessionID === sessionID)
+      if (!row || row.status === "invalid") return
+
+      if (row.status === "in-sync") {
+        if (!syncState[sessionID]) {
+          await updateSyncState((draft) => {
+            draft[sessionID] = nextState(
+              row.entry.updatedAt,
+              row.localUpdatedAt ?? row.entry.updatedAt,
+            )
+          })
+        }
+        return
+      }
+
+      if (row.status === "push") {
+        if (busy.has(sessionID)) return
+        await push(row)
+        return
+      }
+
+      warnOnce(
+        sessionID,
+        "The repository file changed or differs from this conversation. Open /portable to resolve.",
+      )
+    } catch (error) {
+      warnOnce(sessionID, errorText(error))
+    }
+  }
+
+  function schedule(sessionID: string): void {
+    const timer = timers.get(sessionID)
+    if (timer) clearTimeout(timer)
+
+    const next = setTimeout(() => {
+      timers.delete(sessionID)
+      void autoExport(sessionID)
+    }, 1500)
+    timers.set(sessionID, next)
+  }
+
+  const off = context.data.on("session.idle", (event) => {
+    if (!enabled() || !auto()) return
+    schedule(event.data.sessionID)
+  })
+
+  const startupTimer = setTimeout(() => {
+    void startupSync().catch((error) => warnOnce("startup", errorText(error)))
+  }, 500)
+
+  function dispose(): void {
+    disposed = true
+    off()
+    clearTimeout(startupTimer)
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
+  }
+
+  return { scan, sync, make, unmake, push, pull, keepBoth, importEntry, open, dispose }
+}
