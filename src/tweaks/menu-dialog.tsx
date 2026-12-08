@@ -1,6 +1,6 @@
 import { usePlugin } from "@opencode/plugin/tui"
 import type { Context } from "@opencode/plugin/tui/context"
-import { CliRenderEvents, type ScrollBoxRenderable, TextAttributes } from "@opentui/core"
+import { CliRenderEvents, type ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./menu-model"
@@ -8,12 +8,21 @@ import { tweaks } from "./registry"
 import type { SettingsStore } from "./settings"
 import { displayValue, nextValue, type Tweak, type TweakSetting } from "./types"
 
+/**
+ * The insets OpenCode's own dialogs use: the dialog pads its content by three
+ * cells, and the list adds one more for the selection bar. Keeping the same
+ * numbers makes this menu line up with `/settings` and `/theme`.
+ */
+const DIALOG_INSET = 3
+const LIST_INSET = DIALOG_INSET + 1
+
 interface Row extends MenuRow {
+  readonly description: string
   readonly footer: () => string
   readonly activate: () => void | Promise<void>
   readonly cycle?: (direction: 1 | -1) => Promise<void>
   readonly reset?: () => Promise<void>
-  /** Rows that cycle through values show arrows around the value while selected. */
+  /** Rows with a value show `‹ value ›` while selected instead of the open arrow. */
   readonly cycleable?: boolean
 }
 
@@ -34,8 +43,9 @@ const settingRowID = (tweak: Tweak, setting: TweakSetting) => `setting:${tweak.i
 
 /**
  * Opens the tweak list in one dialog that never closes while values change.
- * The layout follows OpenCode's own settings screen row for row, and values
- * update in place instead of reopening the menu after every choice.
+ * The layout follows OpenCode's own settings screen: search in the title row,
+ * edge-to-edge rows with a selection bar, the selected row's description below
+ * the list, and values that show their own `←/→` and `enter` hints.
  */
 export async function openTweaksMenu(context: Context, store: SettingsStore): Promise<void> {
   await new Promise<void>((resolve) => {
@@ -123,8 +133,8 @@ function TweaksDialog(props: DialogProps) {
       id: tweakRowID(tweak),
       title: tweak.title,
       category: tweak.category,
-      // The chevron marks a row that opens another page. Settings live one level down.
-      footer: () => `${summarize(tweak)} ›`,
+      description: tweak.description,
+      footer: () => summarize(tweak),
       activate: () => openTweak(tweak),
     }))
   }
@@ -134,6 +144,7 @@ function TweaksDialog(props: DialogProps) {
       id: settingRowID(tweak, setting),
       title: setting.title,
       category: setting.category,
+      description: setting.description,
       footer: () => displayValue(setting, props.store.read(tweak, setting).value),
       activate: () => cycleSetting(tweak, setting, 1),
       cycle: (direction) => cycleSetting(tweak, setting, direction),
@@ -150,11 +161,13 @@ function TweaksDialog(props: DialogProps) {
   const visible = createMemo(() => filterRows(rows(), filter()))
 
   const display = createMemo<DisplayRow[]>(() => {
-    const query = filter().trim()
-    const result: DisplayRow[] = []
+    // The tweak list is one row per entry, like the theme list; the settings
+    // page keeps its category headers, like the settings screen.
+    if (view().kind === "tweaks") return visible().map((row) => ({ kind: "row", row }))
 
+    const result: DisplayRow[] = []
     for (const [category, group] of groupRows(visible())) {
-      if (!query && category) result.push({ kind: "category", title: category })
+      if (category) result.push({ kind: "category", title: category })
       for (const row of group) result.push({ kind: "row", row })
     }
 
@@ -163,9 +176,14 @@ function TweaksDialog(props: DialogProps) {
 
   const ordered = createMemo(() => orderedRows(visible()))
   const selected = createMemo(() => ordered().find((row) => row.id === selectedID()))
-  const title = createMemo(() => {
+  const placeholder = createMemo(() =>
+    view().kind === "tweaks" ? "Search tweaks" : "Search settings",
+  )
+  // The tweak's own name fills the title line the search box took over, so the
+  // screen still says which tweak it is listing.
+  const subtitle = createMemo(() => {
     const current = view()
-    return current.kind === "tweaks" ? "Tweaks" : current.tweak.title
+    return current.kind === "tweak" ? current.tweak.title : undefined
   })
   const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 6))
 
@@ -274,25 +292,27 @@ function TweaksDialog(props: DialogProps) {
   }))
 
   return (
-    <box flexDirection="column" gap={1} paddingLeft={3} paddingRight={3} paddingBottom={1}>
-      <box flexDirection="column" paddingLeft={1} paddingRight={1}>
+    <box
+      flexDirection="column"
+      gap={1}
+      paddingLeft={DIALOG_INSET}
+      paddingRight={DIALOG_INSET}
+      paddingBottom={1}
+    >
+      <box
+        flexDirection="column"
+        paddingLeft={LIST_INSET - DIALOG_INSET}
+        paddingRight={LIST_INSET - DIALOG_INSET}
+      >
         <box flexDirection="row" justifyContent="space-between" gap={2}>
-          <text attributes={TextAttributes.BOLD} fg={theme().text.base}>
-            {title()}
-          </text>
-          <text fg={theme().text.muted} onMouseUp={goBack}>
-            esc
-          </text>
-        </box>
-        <box paddingTop={1}>
           <input
             flexGrow={1}
             value={filter()}
             onInput={updateFilter}
             focusedBackgroundColor={theme().background.formfield.focused}
-            cursorColor={theme().text.formfield.focused}
-            focusedTextColor={theme().text.formfield.focused}
-            placeholder="Search"
+            cursorColor={theme().text.base}
+            focusedTextColor={theme().text.formfield.base}
+            placeholder={placeholder()}
             placeholderColor={theme().text.muted}
             ref={(renderable) => {
               setTimeout(() => {
@@ -300,13 +320,19 @@ function TweaksDialog(props: DialogProps) {
               }, 1)
             }}
           />
+          <text fg={theme().text.muted} onMouseUp={goBack}>
+            esc
+          </text>
         </box>
+        <Show when={subtitle()}>
+          <text fg={theme().text.muted} wrapMode="word">
+            {subtitle()}
+          </text>
+        </Show>
       </box>
 
-      <box marginLeft={-3} marginRight={-3}>
+      <box marginLeft={-DIALOG_INSET} marginRight={-DIALOG_INSET}>
         <scrollbox
-          paddingLeft={1}
-          paddingRight={1}
           maxHeight={height()}
           scrollbarOptions={{ visible: false }}
           ref={(renderable) => {
@@ -316,7 +342,7 @@ function TweaksDialog(props: DialogProps) {
           <Show
             when={display().length > 0}
             fallback={
-              <box paddingLeft={3}>
+              <box paddingLeft={LIST_INSET} paddingRight={LIST_INSET}>
                 <text fg={theme().text.muted}>No results found</text>
               </box>
             }
@@ -324,10 +350,8 @@ function TweaksDialog(props: DialogProps) {
             <For each={display()}>
               {(item, index) =>
                 item.kind === "category" ? (
-                  <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={3}>
-                    <text fg={theme().hue.accent[200]} attributes={TextAttributes.BOLD}>
-                      {item.title}
-                    </text>
+                  <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={LIST_INSET}>
+                    <text fg={theme().text.muted}>{item.title}</text>
                   </box>
                 ) : (
                   <RowView
@@ -341,10 +365,12 @@ function TweaksDialog(props: DialogProps) {
             </For>
           </Show>
         </scrollbox>
-      </box>
-
-      <box paddingLeft={1} paddingRight={1}>
-        <Footer editing={view().kind === "tweak"} />
+        {/* A row is reserved as soon as one option has a description, so the dialog keeps its height. */}
+        <box paddingTop={1} paddingLeft={LIST_INSET} paddingRight={LIST_INSET} flexShrink={0}>
+          <text fg={theme().surface("dialog.footer").text.muted} wrapMode="word">
+            {selected()?.description ?? " "}
+          </text>
+        </box>
       </box>
     </box>
   )
@@ -360,61 +386,46 @@ function RowView(props: {
   const active = () => props.active
   const value = () => {
     const text = props.row.footer()
-    if (!props.row.cycleable) return text
-
-    // Keep the column width stable: arrows appear only on the selected row.
-    return active() ? `‹ ${text} ›` : `  ${text}  `
+    // The value keeps its column as the selection moves: the arrows and the
+    // open arrow live inside the same two leading and trailing spaces.
+    if (!active()) return `  ${text}  `
+    return props.row.cycleable ? `‹ ${text} ›` : `  ${text} ↵`
   }
 
   return (
     <box
       flexDirection="row"
-      gap={1}
-      paddingLeft={active() ? 1 : 3}
-      paddingRight={3}
-      backgroundColor={active() ? theme().background.action.primary.focused : undefined}
       onMouseDown={props.onHover}
       onMouseMove={props.onHover}
       onMouseUp={props.onActivate}
     >
-      <Show when={active()}>
-        <text width={1} flexShrink={0} fg={theme().text.action.primary.focused}>
-          ●
-        </text>
-      </Show>
-      <text
+      <text width={1} flexShrink={0} fg={theme().text.formfield.focused}>
+        {active() ? "┃" : " "}
+      </text>
+      <box
+        flexDirection="row"
         flexGrow={1}
-        paddingLeft={3}
-        overflow="hidden"
-        wrapMode="none"
-        fg={active() ? theme().text.action.primary.focused : theme().text.base}
-        attributes={active() ? TextAttributes.BOLD : undefined}
+        paddingLeft={LIST_INSET - 1}
+        paddingRight={LIST_INSET}
+        gap={1}
+        backgroundColor={active() ? theme().background.action.primary.focused : undefined}
       >
-        {props.row.title}
-      </text>
-      <text flexShrink={0} fg={active() ? theme().text.action.primary.focused : theme().text.muted}>
-        {value()}
-      </text>
+        <text
+          flexGrow={1}
+          overflow="hidden"
+          wrapMode="none"
+          fg={active() ? theme().text.action.primary.focused : theme().text.base}
+        >
+          {props.row.title}
+        </text>
+        <box flexShrink={0} marginRight={-2}>
+          {/* The value is a choice, so it keeps the primary color while selected, like DialogSelectChoice. */}
+          <text fg={active() ? theme().text.action.primary.focused : theme().text.muted}>
+            {value()}
+          </text>
+        </box>
+      </box>
     </box>
-  )
-}
-
-function Footer(props: { readonly editing: boolean }) {
-  return (
-    <box flexDirection="row" gap={2} flexShrink={0}>
-      <Hint title={props.editing ? "change" : "open"} key={props.editing ? "←/→" : "enter"} />
-    </box>
-  )
-}
-
-function Hint(props: { readonly title: string; readonly key: string }) {
-  const theme = useDialogTheme()
-
-  return (
-    <text>
-      {props.title}
-      <span style={{ fg: theme().text.muted }}>{` ${props.key}`}</span>
-    </text>
   )
 }
 
