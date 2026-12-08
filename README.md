@@ -98,6 +98,7 @@ Resetting a setting drops the local value, so the option or default applies agai
 | Tweak    | What it does                                             | Default |
 | -------- | -------------------------------------------------------- | ------- |
 | `quota`  | Provider quota, daily budget, and the `/quota` report.   | On      |
+| `limits` | Ask before a turn once the daily budget is spent.        | Off     |
 | `spend`  | `/spend` spending report for recent sessions.            | On      |
 | `tokens` | Token usage per turn, plus session totals at the bottom. | On      |
 | `cost`   | Cost per turn, plus session totals at the bottom.        | On      |
@@ -135,10 +136,15 @@ on every refresh.
 settings choose which weekdays count; every day counts by default, and a day left off gets no budget and shows `rest` on
 the row. The budget resets at local midnight, and a changed provider reset or workday pattern starts a fresh one.
 
-`Budget check` is off by default. When it is on, the first turn started after the day's share is spent shows a dialog:
-`Keep going` leaves the turn running and dismisses the check for the rest of the day, `Stop turn` interrupts that turn,
-and `esc` leaves it running and dismisses the check the same way. It fires at most once per provider and day, only while
-the panel and `Daily budget` are on, and it never blocks a turn on its own.
+### Limits
+
+The `limits` tweak is off by default. When it is on, the first turn started after the day's share is spent shows a
+dialog: `Keep going` leaves the turn running and dismisses the check for the rest of the day, `Stop turn` interrupts
+that turn, and `esc` leaves it running and dismisses the check the same way. It fires at most once per provider and day,
+only while the quota panel and `Daily budget` are on, and it never blocks a turn on its own.
+
+The daily share it checks comes from the quota panel's `day` row. The tweak is separate so the quota panel stays purely
+informational: turning `Limits` off leaves the budget display untouched and removes the check entirely.
 
 ### Quota history
 
@@ -303,6 +309,7 @@ src/
     quota.ts        quota tweak definition
     quota-panel.tsx sidebar quota panel
     quota-dialog.tsx /quota daily report dialog
+    limits.ts       daily budget check definition
     spend.ts        spend tweak definition
     spend-dialog.tsx /spend report dialog
     tokens.ts       token tweak definition

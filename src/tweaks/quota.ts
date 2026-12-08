@@ -104,15 +104,6 @@ export const quotaTweak = defineTweak({
       step: 1,
     },
     {
-      id: "budgetCheck",
-      title: "Budget check",
-      description:
-        "Ask when a turn starts after the daily budget is spent, offering to keep going or stop that turn.",
-      category: "Budget",
-      kind: "boolean",
-      default: false,
-    },
-    {
       id: "workMon",
       title: "Monday",
       description: "Budget a working day on Monday.",

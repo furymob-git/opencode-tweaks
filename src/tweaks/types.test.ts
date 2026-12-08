@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { costTweak } from "./cost"
+import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
 import { quotaTweak } from "./quota"
 import { spendTweak } from "./spend"
@@ -170,7 +171,6 @@ describe("quotaTweak", () => {
       "onlyCurrentModel",
       "dailyBudget",
       "reserve",
-      "budgetCheck",
       "workMon",
       "workTue",
       "workWed",
@@ -188,10 +188,6 @@ describe("quotaTweak", () => {
     const reserve = quotaTweak.settings.find((setting) => setting.id === "reserve")
     expect(budget?.default).toBe(true)
     expect(reserve?.default).toBe(0)
-
-    const check = quotaTweak.settings.find((setting) => setting.id === "budgetCheck")
-    expect(check?.kind).toBe("boolean")
-    expect(check?.default).toBe(false)
 
     const decimals = quotaTweak.settings.find((setting) => setting.id === "percentDecimals")
     expect(decimals?.kind).toBe("select")
@@ -244,6 +240,18 @@ describe("quotaTweak", () => {
     expect(history?.default).toBe(true)
     expect(week?.kind).toBe("boolean")
     expect(week?.default).toBe(true)
+  })
+})
+
+describe("limitsTweak", () => {
+  it("stays off until asked for", () => {
+    const defaults = Object.fromEntries(
+      limitsTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+    expect(defaults).toEqual({ enabled: false })
+
+    const enabled = limitsTweak.settings.find((setting) => setting.id === "enabled")
+    expect(enabled?.kind).toBe("boolean")
   })
 })
 
