@@ -38,6 +38,15 @@ export const portableTweak = defineTweak({
       default: true,
     },
     {
+      id: "sinceSummary",
+      title: "Since last summary",
+      description:
+        "Save only the last completed summary and the messages it keeps verbatim. Older history stays on this PC and is left out of the portable file.",
+      category: "Export",
+      kind: "boolean",
+      default: true,
+    },
+    {
       id: "sanitize",
       title: "Sanitize",
       description:
