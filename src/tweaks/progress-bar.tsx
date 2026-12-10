@@ -50,6 +50,9 @@ const BAR_FPS = RAIL_FPS
 const FILL_GLYPH = "━"
 const TRACK_GLYPH = "·"
 const GLOW_FLOOR = 1 / 32
+// The native rail's glow spans twelve cells. The strip draws it four cells
+// wider, two on each side, so the moving highlight reads at a glance.
+const GLOW_RADIUS = RAIL_GLOW_RADIUS + 2
 
 type ProgressBarOptions = RenderableOptions<ProgressBarRenderable> & {
   fraction?: number
@@ -276,14 +279,15 @@ export class ProgressBarRenderable extends Renderable {
 
     const completion = this._complete ? completionAt(this._completionClock) : 0
     const glowing = this._active && !this._complete && !this._stopped && this._animations
-    const period = railTravelPeriod(Math.max(1, filled))
+    const period = railTravelPeriod(Math.max(1, filled), GLOW_RADIUS)
     const center = glowing
-      ? railGlowCenter((this._glowClock % period) / period, filled)
-      : -RAIL_GLOW_RADIUS
+      ? railGlowCenter((this._glowClock % period) / period, filled, GLOW_RADIUS)
+      : -GLOW_RADIUS
 
     for (let index = 0; index < width; index++) {
       const onFill = index < filled
-      const level = glowing && onFill ? railBrightness(railGlowLevel(index, center)) : 0
+      const level =
+        glowing && onFill ? railBrightness(railGlowLevel(index, center, GLOW_RADIUS)) : 0
       let glyph = onFill ? FILL_GLYPH : TRACK_GLYPH
       let color = onFill
         ? level > 0
@@ -326,12 +330,12 @@ export class ProgressBarRenderable extends Renderable {
       return
     }
 
-    const period = railTravelPeriod(width)
+    const period = railTravelPeriod(width, GLOW_RADIUS)
     const phase = (this._glowClock % period) / period
-    const center = phase * (width + RAIL_GLOW_RADIUS * 2) - RAIL_GLOW_RADIUS
+    const center = phase * (width + GLOW_RADIUS * 2) - GLOW_RADIUS
 
     for (let index = 0; index < width; index++) {
-      const level = railBrightness(railGlowLevel(index, center))
+      const level = railBrightness(railGlowLevel(index, center, GLOW_RADIUS))
       if (level < GLOW_FLOOR) {
         buffer.setCell(x + index, y, TRACK_GLYPH, this._trackColor, background)
         continue
@@ -578,22 +582,24 @@ export function ProgressStrip(props: {
   })
 
   const theme = () => props.context.theme
-  const agents = createMemo(
-    () =>
-      props.context.data.location.agent.list(session()?.location ?? props.context.location) ?? [],
+  const agents = createMemo(() =>
+    (
+      props.context.data.location.agent.list(session()?.location ?? props.context.location) ?? []
+    ).filter((agent) => !agent.hidden),
   )
-  const sessionAgent = createMemo(() => {
-    const id = session()?.agent
-    return id ? agents().find((agent) => agent.id === id) : undefined
-  })
-  // Agent colours are six-digit hex values in the config. Anything else falls
-  // back to the theme, with amber reserved for Plan.
+  // OpenCode paints an agent with its configured six-digit colour, or with the
+  // categorical palette in visible-agent order. Mirroring that keeps the rail
+  // identical to the agent label and prompt border above it.
   const agentColor = (): ColorInput => {
-    const color = sessionAgent()?.color
-    if (color && /^#[0-9a-f]{6}$/i.test(color)) return color
-    return session()?.agent === "plan"
-      ? theme().text.feedback.warning.base
-      : theme().hue.accent[200]
+    const list = agents()
+    const index = Math.max(
+      0,
+      list.findIndex((agent) => agent.id === session()?.agent),
+    )
+    const custom = list[index]?.color
+    if (custom && /^#[0-9a-f]{6}$/i.test(custom)) return custom
+    const scale = theme().categorical[index % Math.max(1, theme().categorical.length)]
+    return scale?.[400] ?? theme().hue.accent[400] ?? theme().text.base
   }
   const headingColor = () => {
     if (linger()) {
