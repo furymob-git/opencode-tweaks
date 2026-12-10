@@ -8,7 +8,7 @@ import { defineTweak, type TweakSetting } from "./types"
 export const portableTweak = defineTweak({
   id: "portable",
   title: "Portable",
-  description: "Store conversations in the repository and reopen them as tabs on every PC.",
+  description: "Carry conversations with the workspace and reopen them as tabs on every PC.",
   section: "Sessions",
   settings: [
     {
