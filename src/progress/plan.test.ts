@@ -8,6 +8,9 @@ import {
   progressVisible,
   readPlan,
   type Todo,
+  turnBoundary,
+  turnEnded,
+  turnEndedByClock,
   turnStartedAt,
 } from "./plan"
 
@@ -189,6 +192,76 @@ describe("turnStartedAt", () => {
 
   it("returns undefined without either source", () => {
     expect(turnStartedAt(undefined, [])).toBeUndefined()
+  })
+})
+
+describe("turnBoundary", () => {
+  const messages = [
+    { type: "user", time: { created: 1_000 } },
+    { type: "assistant", time: { created: 1_100 }, content: [] },
+    { type: "user", time: { created: 2_000 } },
+  ]
+
+  it("uses a newer user message over a stale busy timestamp", () => {
+    expect(turnBoundary(1_500, messages)).toBe(2_000)
+  })
+
+  it("keeps the recorded start when the user message is older", () => {
+    expect(turnBoundary(3_000, messages)).toBe(3_000)
+  })
+
+  it("falls back to whichever source exists", () => {
+    expect(turnBoundary(undefined, messages)).toBe(2_000)
+    expect(turnBoundary(1_000, [])).toBe(1_000)
+    expect(turnBoundary(undefined, [])).toBeUndefined()
+  })
+})
+
+describe("turnEnded", () => {
+  it("detects the idle marker written after the turn started", () => {
+    const messages = [
+      { type: "user", time: { created: 1_000 } },
+      { type: "assistant", time: { created: 1_100 }, content: [] },
+      { type: "idle", time: { created: 2_000 } },
+    ]
+    expect(turnEnded(messages, 1_000)).toBe(true)
+  })
+
+  it("ignores an idle marker from the previous turn", () => {
+    const messages = [
+      { type: "idle", time: { created: 900 } },
+      { type: "user", time: { created: 1_000 } },
+      { type: "assistant", time: { created: 1_100 }, content: [] },
+    ]
+    expect(turnEnded(messages, 1_000)).toBe(false)
+  })
+
+  it("does not override a turn without an idle marker", () => {
+    expect(turnEnded([{ type: "user", time: { created: 1_000 } }], 1_000)).toBe(false)
+  })
+
+  it("needs a start time to compare against", () => {
+    expect(turnEnded([{ type: "idle", time: { created: 2_000 } }], undefined)).toBe(false)
+  })
+})
+
+describe("turnEndedByClock", () => {
+  it("sees an execution whose idle time reached its busy time", () => {
+    expect(turnEndedByClock({ busy: 1_000, idle: 2_000 }, 1_000)).toBe(true)
+    expect(turnEndedByClock({ busy: 1_000, idle: 1_000 }, 1_000)).toBe(true)
+  })
+
+  it("keeps a running turn alive while idle is still older", () => {
+    expect(turnEndedByClock({ busy: 2_000, idle: 1_000 }, 2_000)).toBe(false)
+  })
+
+  it("does not trust a stale session record", () => {
+    expect(turnEndedByClock({ busy: 1_000, idle: 2_000 }, 3_000)).toBe(false)
+  })
+
+  it("needs both timestamps", () => {
+    expect(turnEndedByClock({ busy: 1_000 }, 1_000)).toBe(false)
+    expect(turnEndedByClock(undefined, 1_000)).toBe(false)
   })
 })
 

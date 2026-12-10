@@ -319,7 +319,9 @@ sessions keep their normal prompt.
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
 rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels along the filled part at the footer's
 cell speed, and a 420 ms wash to the success color at the end. Turning it off snaps the fill, drops the glow, and keeps
-the track static. `Enabled` removes the strip and the command.
+the track static. The bar takes the active agent's configured six-digit `color`; without one, Plan uses the warning
+amber and every other agent uses the theme accent. When the turn ends, the completed or stopped state stays for about a
+second and then the strip disappears on its own. `Enabled` removes the strip and the command.
 
 A plan written during the current turn takes priority over an estimate. An older plan that still has open work follows the
 estimate, so a fresh percentage is not hidden by a stale list. The bar counts completed todos, leaves cancelled ones
