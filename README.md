@@ -300,11 +300,12 @@ machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep bot
 conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
 running one is refused, and a recovery copy is written before a replacement starts.
 
-The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
-data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
-and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable conversation titles with a diamond in
-tabs and session lists; it is display-only and never reaches the file. `Enabled` removes the command, the startup sync,
-and the idle export.
+The file is a full session transcript, including tool output and file contents. Exports replace the workspace and home
+directories with `<workspace>` and `~` by default, so they carry no username or machine-specific location; prompt text
+stays as written. `Anonymize paths` turns this off. Turn `Sanitize` on to redact sensitive data before writing, or keep
+the repository private. `Startup sync` and `Auto export` control the two automatic steps, and `Keep in tabs` controls
+the tab placement. `Title marker` prefixes portable conversation titles with a diamond in tabs and session lists; it is
+display-only and never reaches the file. `Enabled` removes the command, the startup sync, and the idle export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.

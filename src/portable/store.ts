@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
+import { anonymizePortable } from "./anonymize"
 import {
   decodePortable,
   encodePortable,
@@ -43,6 +44,13 @@ export interface WriteOptions {
   readonly createOnly?: boolean
   /** Refuses to write when the file changed since this timestamp was read. */
   readonly expectedUpdatedAt?: number
+  /** Replaces the workspace and home directories before encoding. */
+  readonly anonymize?: boolean
+}
+
+export interface PortableStoreOptions {
+  /** Overrides the server user's home directory, for tests. */
+  readonly home?: string
 }
 
 export interface RemoveOptions {
@@ -71,9 +79,13 @@ const TEMP_AGE_MS = 10 * 60_000
  * The server owns every file operation. The TUI only asks for a scan, a read,
  * or a write, so a remote TUI cannot end up writing on its own machine.
  */
-export function createPortableStore(root: string): PortableStore {
+export function createPortableStore(
+  root: string,
+  options: PortableStoreOptions = {},
+): PortableStore {
   const directory = portableDirectory(root)
   const cache = new Map<string, Cached>()
+  const home = options.home ?? homedir()
 
   async function scan(): Promise<PortableScan> {
     let names: string[]
@@ -187,9 +199,13 @@ export function createPortableStore(root: string): PortableStore {
       }
     }
 
+    const output = options.anonymize
+      ? anonymizePortable(checked, { home, workspace: root })
+      : checked
+
     await mkdir(directory, { recursive: true })
     const temp = `${path}.tmp`
-    await writeFile(temp, encodePortable(checked), "utf8")
+    await writeFile(temp, encodePortable(output), "utf8")
     // copyFile replaces the destination on Windows, unlike rename, and keeps
     // the complete temporary file until the copy is done.
     await copyFile(temp, path)

@@ -47,6 +47,15 @@ export const portableTweak = defineTweak({
       default: false,
     },
     {
+      id: "anonymize",
+      title: "Anonymize paths",
+      description:
+        "Replace the workspace and home directories in exports with <workspace> and ~. Prompt text stays as written.",
+      category: "Export",
+      kind: "boolean",
+      default: true,
+    },
+    {
       id: "marker",
       title: "Title marker",
       description:
