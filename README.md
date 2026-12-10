@@ -320,8 +320,9 @@ the instruction, so subagents and background sessions keep their normal prompt.
 `Estimate updates` defaults to `Replies only`. `Before tools` asks the model to write one short visible status line
 before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The parser reads the
 marker from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
-percentage moving between replies. It adds a few output tokens and one short line per tool call; on a tool-heavy turn
-those lines add up and stay in the conversation as context. `Replies only` adds no chatter.
+percentage moving between replies. The instruction itself is about 25 tokens longer; each status line adds a few output
+tokens and one short line per tool call, and on a tool-heavy turn those lines add up and stay in the conversation as
+context. `Replies only` adds no chatter.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
