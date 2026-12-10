@@ -62,9 +62,6 @@ function buildOptions(
           ? "locked"
           : "manage"
         : "make portable",
-      description: currentRow
-        ? descriptionFor(currentRow, current, portable.isUnlocked(current))
-        : "Not portable yet.",
     })
   }
 
@@ -81,7 +78,6 @@ function buildOptions(
       value: `entry:${row.entry.sessionID}`,
       category: "Pinned",
       footer: footerFor(row, unlocked),
-      description: descriptionFor(row, current, unlocked),
     })
   }
 
@@ -91,7 +87,6 @@ function buildOptions(
       value: "none",
       category: "Pinned",
       disabled: true,
-      description: "Run /portable in a conversation to add it.",
     })
   }
 
@@ -116,37 +111,6 @@ function footerFor(row: PortableRow, unlocked: boolean): string {
     case "stale-file":
     case "stale-local":
       return "conflict"
-  }
-}
-
-function descriptionFor(row: PortableRow, current: string | undefined, unlocked: boolean): string {
-  if (row.status === "invalid") {
-    return row.entry.error ?? "The portable file is not valid"
-  }
-
-  if (row.entry.locked && !unlocked) {
-    return "Encrypted. Select to unlock."
-  }
-
-  const currentConflict =
-    row.entry.sessionID === current &&
-    (row.status === "pull" ||
-      row.status === "conflict" ||
-      row.status === "stale-file" ||
-      row.status === "stale-local")
-  if (currentConflict) return "Open another conversation to replace it."
-
-  switch (row.status) {
-    case "import":
-      return "Not on this PC."
-    case "in-sync":
-      return "In sync."
-    case "push":
-      return "This PC is newer."
-    case "pull":
-      return "The repository is newer."
-    default:
-      return "Both sides changed."
   }
 }
 
@@ -376,19 +340,19 @@ async function resolve(
         title: "Keep local",
         value: "local",
         footer: "overwrite",
-        description: "Overwrite the repository file with this PC's conversation.",
+        description: "Overwrite the repository file.",
       },
       {
         title: "Take repository",
         value: "repo",
         footer: "replace",
-        description: "Replace this PC's conversation with the repository file.",
+        description: "Replace this PC's copy.",
       },
       {
         title: "Keep both",
         value: "both",
         footer: "copy",
-        description: "Copy this PC's conversation, then take the repository file.",
+        description: "Copy this PC, then take the file.",
       },
     ],
   })
