@@ -348,7 +348,7 @@ describe("modelTweak", () => {
 })
 
 describe("portableTweak", () => {
-  it("imports, exports, and keeps portables in tabs by default", () => {
+  it("imports, exports, keeps portables in tabs, and marks titles by default", () => {
     const defaults = Object.fromEntries(
       portableTweak.settings.map((setting) => [setting.id, setting.default]),
     )
@@ -358,6 +358,7 @@ describe("portableTweak", () => {
       startup: true,
       auto: true,
       sanitize: false,
+      marker: true,
       tabs: true,
     })
   })
