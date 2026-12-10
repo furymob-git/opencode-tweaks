@@ -1,5 +1,4 @@
 import type { Context, DialogSelectOption } from "@opencode/plugin/tui/context"
-import { MIN_PASSWORD_LENGTH } from "../portable/format"
 import { errorText } from "../quota/format"
 import { askPassword } from "./password-dialog"
 import type { PortableController, PortableRow, PortableScanView } from "./portable-sync"
@@ -366,7 +365,7 @@ async function ensureUnlocked(
 
   const password = await askPassword(context, {
     title: "Unlock portable conversation",
-    description: "Enter the password for this portable file. It stays in memory for this TUI.",
+    description: "Enter its password. It stays in memory for this TUI.",
   })
   if (!password) return undefined
 
@@ -378,26 +377,13 @@ async function ensureUnlocked(
 }
 
 async function askNewPassword(context: Context): Promise<string | undefined> {
-  const first = await askPassword(context, {
+  return askPassword(context, {
     title: "Set portable password",
-    description: `Use at least ${MIN_PASSWORD_LENGTH} characters. There is no recovery if it is lost.`,
+    description: "At least 12 characters. No recovery if lost.",
+    confirm: true,
+    confirmTitle: "Confirm portable password",
+    confirmDescription: "Enter the same password again.",
   })
-  if (!first) return undefined
-  if (first.length < MIN_PASSWORD_LENGTH) {
-    toast(context, "warning", `Use at least ${MIN_PASSWORD_LENGTH} characters.`)
-    return undefined
-  }
-
-  const second = await askPassword(context, {
-    title: "Confirm portable password",
-    description: "Enter the same password again.",
-  })
-  if (!second) return undefined
-  if (first !== second) {
-    toast(context, "error", "The passwords do not match.")
-    return undefined
-  }
-  return first
 }
 
 function toast(
