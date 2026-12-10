@@ -297,25 +297,25 @@ already on screen, never from the model.
 
 `When to show` defaults to `On /progress`. The strip stays hidden until `/progress` arms the current turn; run it again
 to disarm. The command also works mid-turn, so the bar appears with the turn's real elapsed time instead of starting at
-zero. `Every turn` shows the strip for any running turn that has a plan or a model estimate, without the command.
+zero; the estimate instruction follows on the next model request of that turn. `Every turn` shows the strip for any
+running turn that has a plan or a model estimate, without the command.
 `Activity fallback` decides whether `Every turn` also shows the activity line when neither exists; `/progress` always
 shows it for the armed turn.
 
 `Model estimate` is off by default and is the only setting that spends prompt tokens. When it is on, the plugin appends
-one fixed instruction to the system prompt, roughly 80 tokens, and the model prefixes each visible reply and each
-reasoning step with a hidden zero-width link whose label and target are both U+200B and whose title is the percentage,
-such as `[U+200B](U+200B "67")`. The link renders as nothing and the answer or reasoning follows on the next line, so
-the conversation stays clean and no extra request is made. Reasoning markers are hidden with the rest of the thinking
-and let the strip update between tool calls, even on a long turn; the final visible reply supplies the last value. The
-instruction is static and sits in the provider's cached prefix; each link costs a few output tokens. The strip follows
-the last link of the current turn, shows `67%` as the count, and drives the bar to `67` percent while the turn runs. A
-successful turn fills the bar and shows `Done` without asking the model for a final `100`; the instruction caps the link
-at `99`. A turn that fails or is interrupted keeps the red stopped state. The parser only accepts the exact hidden link
-at the start of a visible reply or reasoning step, with text after it, so a visible percentage, a quoted example, or a
-link-only message never fakes an estimate; the strip falls back to the activity line instead. Turn the setting off and
-the instruction disappears; a turn with no estimate costs nothing. Changing the setting mid-session invalidates the
-cached prefix once. Only the session on screen receives the instruction, so subagents and background sessions keep
-their normal prompt.
+one short fixed instruction to the system prompt, roughly 50 tokens, and the model prefixes each visible reply with a
+hidden zero-width link whose label and target are both U+200B and whose title is the percentage, such as
+`[U+200B](U+200B "67")`. The link renders as nothing and the answer follows on the next line, so the conversation stays
+clean and no extra request is made. The instruction is only sent while the strip can use it: an armed turn in
+`On /progress`, or any turn in `Every turn`. It is static, so it does not change between requests; each link costs a
+few output tokens. The strip follows the last link of the current turn, shows `67%` as the count, and drives the
+bar to `67` percent while the turn runs. A successful turn fills the bar and shows `Done` without asking the model for a
+final `100`; the instruction caps the link at `99`. A turn that fails or is interrupted keeps the red stopped state. The
+parser only accepts the exact hidden link at the start of a reply, with text after it on the same line or the next, so a
+visible percentage, a quoted example, or a link-only message never fakes an estimate; the strip falls back to the
+activity line instead. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing.
+Changing the setting mid-session invalidates the cached prefix once. Only the session on screen receives the instruction,
+so subagents and background sessions keep their normal prompt.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update

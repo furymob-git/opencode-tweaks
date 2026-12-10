@@ -72,6 +72,13 @@ export interface VisibilityInput {
   readonly fallback: boolean
 }
 
+export interface EstimateRequestInput {
+  readonly enabled: boolean
+  readonly estimate: boolean
+  readonly mode: ProgressMode
+  readonly armed: boolean
+}
+
 const TODO_STATUSES = new Set<TodoStatus>(["pending", "in_progress", "completed", "cancelled"])
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -399,4 +406,14 @@ export function progressVisible(input: VisibilityInput): boolean {
   if (input.armed) return true
   if (input.mode !== "auto") return false
   return input.hasPlan || input.hasEstimate === true || input.fallback
+}
+
+/**
+ * Whether the model estimate instruction can drive a visible strip this turn.
+ * The command mode only arms one turn, so an unarmed turn must not spend the
+ * prompt tokens. Auto mode may show an estimate on any turn.
+ */
+export function estimateRequested(input: EstimateRequestInput): boolean {
+  if (!input.enabled || !input.estimate) return false
+  return input.mode === "auto" || input.armed
 }

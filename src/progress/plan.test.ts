@@ -3,6 +3,7 @@ import {
   activityLabel,
   completionLinger,
   DEFAULT_COMPLETION_LINGER_MS,
+  estimateRequested,
   formatElapsed,
   parseTodos,
   planProgress,
@@ -340,6 +341,23 @@ describe("completionLinger", () => {
     expect(completionLinger("soon")).toBe(2500)
     expect(completionLinger(-1)).toBe(2500)
     expect(completionLinger(true)).toBe(2500)
+  })
+})
+
+describe("estimateRequested", () => {
+  const base = {
+    enabled: true,
+    estimate: true,
+    mode: "command" as const,
+    armed: false,
+  }
+
+  it("only asks while the strip can use the estimate", () => {
+    expect(estimateRequested(base)).toBe(false)
+    expect(estimateRequested({ ...base, armed: true })).toBe(true)
+    expect(estimateRequested({ ...base, mode: "auto" })).toBe(true)
+    expect(estimateRequested({ ...base, enabled: false })).toBe(false)
+    expect(estimateRequested({ ...base, estimate: false })).toBe(false)
   })
 })
 
