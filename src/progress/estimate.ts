@@ -32,27 +32,26 @@ function messageCreated(message: Record<string, unknown>): number | undefined {
   return time ? numberValue(time.created) : undefined
 }
 
-const HIDDEN_LINK = /^\[\u200B\]\(\u200B\s*(?:"(\d{1,3})"|'(\d{1,3})'|\((\d{1,3})\))\)$/
+const HIDDEN_LINK = /^\[\u200B\]\(\u200B\s*(?:"(\d{1,3})%?"|'(\d{1,3})%?'|\((\d{1,3})%?\))\s*\)/
 
 /**
- * The percentage in the hidden link that prefixes a visible reply or a
- * reasoning step. The link needs a non-empty body after its line, so a
- * link-only visible message never drives the strip. A partial first line is
- * ignored while streaming.
+ * The percentage in the hidden link that prefixes a reply. The link needs a
+ * non-empty body after it, on the same line or the next, so a link-only
+ * message never drives the strip. A partial link is ignored while streaming.
  */
 export function parseEstimate(text: string): number | undefined {
   const start = text.trimStart()
   if (start.length === 0) return undefined
 
   const newline = start.search(/\r?\n/)
-  if (newline < 0) return undefined
-
-  const line = start.slice(0, newline).trim()
-  const body = start.slice(newline + 1).trim()
-  if (body.length === 0) return undefined
+  const line = (newline < 0 ? start : start.slice(0, newline)).trim()
+  const following = newline < 0 ? "" : start.slice(newline + 1).trim()
 
   const match = HIDDEN_LINK.exec(line)
   if (!match) return undefined
+
+  const inline = line.slice(match[0].length).trim()
+  if (inline.length === 0 && following.length === 0) return undefined
 
   const percent = Number(match[1] ?? match[2] ?? match[3])
   return Number.isInteger(percent) && percent >= 0 && percent <= 100 ? percent : undefined
@@ -60,10 +59,11 @@ export function parseEstimate(text: string): number | undefined {
 
 /**
  * The last hidden link written in the current turn, before the revert
- * boundary. Reasoning steps carry markers too, so a long tool run updates the
- * strip between replies; reasoning is hidden, so those markers stay invisible.
- * A quoted example further down a part never counts, and a marker from an
- * earlier turn is ignored so a finished bar cannot bleed into the next turn.
+ * boundary. Visible replies are the requested source; a marker found in a
+ * reasoning part is accepted as a fallback, since some models put it there.
+ * The scan runs backwards so a long session stops at the newest marker, and a
+ * marker from an earlier turn is ignored so a finished bar cannot bleed into
+ * the next turn.
  */
 export function readEstimate(options: EstimateOptions): Estimate | undefined {
   let end = options.messages.length
@@ -75,22 +75,21 @@ export function readEstimate(options: EstimateOptions): Estimate | undefined {
   }
 
   const started = numberValue(options.startedAt)
-  let latest: Estimate | undefined
 
-  for (let index = 0; index < end; index++) {
+  for (let index = end - 1; index >= 0; index--) {
     const message = record(options.messages[index])
     if (message?.type !== "assistant") continue
 
     const created = messageCreated(message)
-    if (started !== undefined && created !== undefined && created < started) continue
+    if (started !== undefined && created !== undefined && created < started) break
 
     const content = message.content
     if (!Array.isArray(content)) continue
 
-    for (const part of content) {
-      const item = record(part)
-      // The hidden link prefixes the visible answer or the reasoning step.
-      // Quotes and examples elsewhere never count.
+    for (let partIndex = content.length - 1; partIndex >= 0; partIndex--) {
+      const item = record(content[partIndex])
+      // The hidden link prefixes the visible answer. A reasoning marker is a
+      // tolerated fallback; quotes and examples elsewhere never count.
       if (item?.type !== "text" && item?.type !== "reasoning") continue
 
       const text = stringValue(item.text)
@@ -99,11 +98,11 @@ export function readEstimate(options: EstimateOptions): Estimate | undefined {
       const percent = parseEstimate(text)
       if (percent === undefined) continue
 
-      latest = { percent, messageID: stringValue(message.id), createdAt: created }
+      return { percent, messageID: stringValue(message.id), createdAt: created }
     }
   }
 
-  return latest
+  return undefined
 }
 
 /**

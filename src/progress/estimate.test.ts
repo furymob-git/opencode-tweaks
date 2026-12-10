@@ -35,6 +35,12 @@ describe("parseEstimate", () => {
     expect(parseEstimate("67%\nWorking")).toBeUndefined()
   })
 
+  it("accepts a percent sign and an answer on the same line", () => {
+    expect(parseEstimate(`[\u200B](\u200B "67%")\nWorking`)).toBe(67)
+    expect(parseEstimate(`[\u200B](\u200B "67") Working`)).toBe(67)
+    expect(parseEstimate(`[\u200B](\u200B"67")\nWorking`)).toBe(67)
+  })
+
   it("ignores a link with no answer after its line", () => {
     expect(parseEstimate(`[\u200B](\u200B "67")`)).toBeUndefined()
     expect(parseEstimate(`[\u200B](\u200B "67")\n`)).toBeUndefined()
@@ -50,7 +56,6 @@ describe("parseEstimate", () => {
     expect(parseEstimate(`[\u200B](#67)\nWorking`)).toBeUndefined()
     expect(parseEstimate(`[\u200B](\u200B "101")\nWorking`)).toBeUndefined()
     expect(parseEstimate(`[\u200B](\u200B "6.5")\nWorking`)).toBeUndefined()
-    expect(parseEstimate(`[\u200B](\u200B "67") trailing\nWorking`)).toBeUndefined()
   })
 
   it("reads a complete link while the answer is still streaming", () => {

@@ -55,7 +55,7 @@ export const progressTweak = defineTweak({
       id: "estimate",
       title: "Model estimate",
       description:
-        "Ask the model for an invisible completion link in its reply. Adds a few cached tokens per reply with no extra request; the strip falls back to activity when the model has no estimate.",
+        "Ask the model for an invisible completion link in its reply. Only sent while the strip can use it, with no extra request; the strip falls back to activity when the model has no estimate.",
       category: "Display",
       kind: "boolean",
       default: false,

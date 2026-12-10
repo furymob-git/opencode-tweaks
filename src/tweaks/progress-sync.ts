@@ -1,5 +1,5 @@
 import type { Context } from "@opencode/plugin/tui/context"
-import { completionLinger } from "../progress/plan"
+import { completionLinger, estimateRequested } from "../progress/plan"
 import {
   emptyProgressStats,
   type ProgressStats,
@@ -74,7 +74,16 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
 
   function configure(): Promise<void> {
     const sessionID = activeSession()
-    const next = enabled() && estimate() && sessionID !== undefined
+    // Only ask while the strip can use the estimate: an armed command turn or
+    // any turn in auto mode. Unarmed turns spend no prompt tokens.
+    const next =
+      sessionID !== undefined &&
+      estimateRequested({
+        enabled: enabled(),
+        estimate: estimate(),
+        mode: setting("mode") === "auto" ? "auto" : "command",
+        armed: armedState.sessions[sessionID] === true,
+      })
     configuring = configuring.then(async () => {
       try {
         await context.client
@@ -142,6 +151,7 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
     const sessionID = route.sessionID
     if (armedState.sessions[sessionID]) {
       disarm(sessionID)
+      void configure()
       context.ui.toast.show({
         variant: "info",
         title: "Progress",
@@ -153,6 +163,7 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
     updateArmed((draft) => {
       draft.sessions[sessionID] = true
     })
+    void configure()
     record((draft) => recordCommand(draft, directory, Date.now()))
 
     const running = context.data.session.status(sessionID) === "running"
