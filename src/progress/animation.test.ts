@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest"
 import {
   clamp,
-  coast,
-  FILL_DURATION,
-  fillAt,
+  completionAt,
+  createSpring,
   fillCells,
-  intensityAt,
-  SWEEP_DURATION,
-  smootherstep,
-  sweepFronts,
+  RAIL_COMPLETION_MS,
+  RAIL_GLOW_RADIUS,
+  RAIL_MAX_STEP_MS,
+  railBrightness,
+  railGlowCenter,
+  railGlowLevel,
+  railTravelPeriod,
+  smoothstep,
+  springAtRest,
+  springStep,
 } from "./animation"
 
 describe("clamp and easing", () => {
@@ -16,53 +21,85 @@ describe("clamp and easing", () => {
     expect(clamp(-1)).toBe(0)
     expect(clamp(0.4)).toBe(0.4)
     expect(clamp(2)).toBe(1)
+    expect(clamp(Number.NaN)).toBe(0)
   })
 
-  it("uses flat-edged easing so a sweeping head does not pop", () => {
-    expect(smootherstep(0)).toBe(0)
-    expect(smootherstep(0.5)).toBeCloseTo(0.5)
-    expect(smootherstep(1)).toBe(1)
-  })
-
-  it("coasts in and out of a sweep", () => {
-    expect(coast(0)).toBe(0)
-    expect(coast(0.5)).toBeCloseTo(0.5)
-    expect(coast(1)).toBe(1)
-    expect(coast(0.1)).toBeLessThan(0.1)
-    expect(coast(0.9)).toBeGreaterThan(0.9)
+  it("uses the footer's flat-edged smoothing", () => {
+    expect(smoothstep(0)).toBe(0)
+    expect(smoothstep(0.5)).toBeCloseTo(0.5)
+    expect(smoothstep(1)).toBe(1)
   })
 })
 
-describe("intensityAt", () => {
-  it("peaks on the front and fades on both sides", () => {
-    expect(intensityAt(30, 30, 4, 18)).toBe(1)
-    expect(intensityAt(32, 30, 4, 18)).toBeLessThan(1)
-    expect(intensityAt(20, 30, 4, 18)).toBeLessThan(1)
+describe("spring", () => {
+  it("starts at rest on its value", () => {
+    const spring = createSpring(0.4)
+    expect(spring).toEqual({ value: 0.4, velocity: 0 })
+    expect(springAtRest(spring, 0.4)).toBe(true)
+    expect(springAtRest(spring, 1)).toBe(false)
   })
 
-  it("is dark far from the front", () => {
-    expect(intensityAt(0, 100, 4, 18)).toBe(0)
+  it("glides to the target without bouncing past it", () => {
+    const spring = createSpring(0)
+    let peak = 0
+    let moving = true
+    for (let frame = 0; frame < 300 && moving; frame++) {
+      moving = springStep(spring, 1, 1_000 / 60)
+      peak = Math.max(peak, spring.value)
+    }
+    expect(moving).toBe(false)
+    expect(spring.value).toBe(1)
+    expect(peak).toBeLessThan(1.01)
+  })
+
+  it("caps a long frame at the footer's 32 ms step", () => {
+    const slow = createSpring(0)
+    const fast = createSpring(0)
+    springStep(slow, 1, RAIL_MAX_STEP_MS)
+    springStep(fast, 1, 1_000)
+    expect(fast.value).toBeCloseTo(slow.value, 12)
+  })
+
+  it("settles back down after a plan shrinks", () => {
+    const spring = createSpring(1)
+    let moving = true
+    for (let frame = 0; frame < 300 && moving; frame++) {
+      moving = springStep(spring, 0, 1_000 / 60)
+    }
+    expect(spring.value).toBe(0)
+    expect(spring.velocity).toBe(0)
   })
 })
 
-describe("sweepFronts", () => {
-  it("starts both fronts outside the left edge", () => {
-    expect(sweepFronts(0, 40)).toEqual([-4, -4])
+describe("rail glow", () => {
+  it("starts just outside the left edge and leaves by the right", () => {
+    expect(railGlowCenter(0, 10)).toBe(-RAIL_GLOW_RADIUS)
+    expect(railGlowCenter(0.5, 10)).toBeCloseTo(5)
+    expect(railGlowCenter(0.999, 10)).toBeGreaterThan(15)
   })
 
-  it("spaces the second front half a cycle behind the first", () => {
-    const [first, second] = sweepFronts(SWEEP_DURATION * 0.5, 40)
-    expect(first).toBeGreaterThan(second)
+  it("peaks on the center and reaches zero at the radius", () => {
+    expect(railGlowLevel(20, 20)).toBe(1)
+    expect(railGlowLevel(17, 20)).toBeCloseTo(0.25)
+    expect(railGlowLevel(14, 20)).toBe(0)
+    expect(railGlowLevel(26, 20)).toBe(0)
   })
 
-  it("hands the sweep from one front to the other at the end of the cycle", () => {
-    const end = sweepFronts(SWEEP_DURATION - 1, 40)[1]
-    const start = sweepFronts(SWEEP_DURATION, 40)[1]
-    expect(Math.abs(end - start)).toBeLessThan(1)
+  it("quantizes brightness to the footer's 32-step palette", () => {
+    expect(railBrightness(0)).toBe(0)
+    expect(railBrightness(1)).toBe(1)
+    expect(railBrightness(0.3)).toBe(0.3125)
+    expect(railBrightness(2)).toBe(1)
+  })
+
+  it("keeps the footer's cell speed on a full-width track", () => {
+    expect(railTravelPeriod(30)).toBe(900)
+    expect(railTravelPeriod(100)).toBeCloseTo(2_400)
+    expect(railTravelPeriod(0)).toBe(900)
   })
 })
 
-describe("fillCells", () => {
+describe("rail fill and completion", () => {
   it("maps a fraction to whole cells", () => {
     expect(fillCells(0, 10)).toBe(0)
     expect(fillCells(0.5, 10)).toBe(5)
@@ -74,13 +111,11 @@ describe("fillCells", () => {
     expect(fillCells(2, 10)).toBe(10)
     expect(fillCells(0.5, 0)).toBe(0)
   })
-})
 
-describe("fillAt", () => {
-  it("eases between the old and new fraction", () => {
-    expect(fillAt(0, 1, 0)).toBe(0)
-    expect(fillAt(0, 1, FILL_DURATION / 2)).toBeCloseTo(0.5)
-    expect(fillAt(0, 1, FILL_DURATION)).toBe(1)
-    expect(fillAt(0, 1, FILL_DURATION * 2)).toBe(1)
+  it("washes the rail to success over 420 ms", () => {
+    expect(completionAt(0)).toBe(0)
+    expect(completionAt(RAIL_COMPLETION_MS / 2)).toBeCloseTo(0.5)
+    expect(completionAt(RAIL_COMPLETION_MS)).toBe(1)
+    expect(completionAt(RAIL_COMPLETION_MS * 2)).toBe(1)
   })
 })

@@ -1,37 +1,76 @@
-/** The same sweep geometry OpenCode uses for its tab pulse. */
-export const SWEEP_DURATION = 2_800
-export const SWEEP_HEAD = 4
-export const SWEEP_TAIL = 18
-export const FILL_DURATION = 450
+/**
+ * The rail from OpenCode's update footer: a spring-glided fill, a glow pulse
+ * that travels along the filled cells, and a soft completion wash.
+ *
+ * Constants and formulas mirror `packages/cli/src/services/update-preflight.tsx`
+ * in the OpenCode source (stiffness 110, critical damping, 32 ms step cap,
+ * glow radius 6, 900 ms pulse on its 30-cell rail, 420 ms completion) so the
+ * strip moves the same way when a version-mismatched service is replaced on
+ * startup.
+ */
+export const RAIL_FPS = 60
+export const RAIL_STIFFNESS = 110
+export const RAIL_DAMPING = 2 * Math.sqrt(RAIL_STIFFNESS)
+export const RAIL_MAX_STEP_MS = 32
+export const RAIL_GLOW_RADIUS = 6
+export const RAIL_PULSE_MS = 900
+export const RAIL_COMPLETION_MS = 420
+export const RAIL_RAMP_STEPS = 32
+export const RAIL_REST = 0.0005
 
-export const clamp = (value: number) => Math.max(0, Math.min(1, value))
+export type Spring = { value: number; velocity: number }
 
-export const smootherstep = (value: number) =>
-  value * value * value * (value * (value * 6 - 15) + 10)
+export const clamp = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
 
-export const coast = (value: number) => {
-  const ramp = 0.2
-  if (value < ramp) return (value * value) / (2 * ramp * (1 - ramp))
-  if (value > 1 - ramp) return 1 - ((1 - value) * (1 - value)) / (2 * ramp * (1 - ramp))
-  return (value - ramp / 2) / (1 - ramp)
+export const smoothstep = (value: number) => value * value * (3 - 2 * value)
+
+export function createSpring(value: number): Spring {
+  return { value: clamp(value), velocity: 0 }
 }
 
-/** A soft head and a long tail around the sweep front. */
-export function intensityAt(index: number, front: number, head: number, tail: number): number {
-  const distance = front - index
-  return distance < 0
-    ? smootherstep(clamp(1 + distance / head))
-    : smootherstep(clamp(1 - distance / tail))
+export function springAtRest(spring: Spring, target: number): boolean {
+  return Math.abs(target - spring.value) < RAIL_REST && Math.abs(spring.velocity) < RAIL_REST
 }
 
-/** Two fronts half a cycle apart, so the highlight crosses and returns without a hard reset. */
-export function sweepFronts(clock: number, width: number): readonly [number, number] {
-  const cycles = clock / SWEEP_DURATION
-  const progress = cycles % 1
-  const start = -SWEEP_HEAD
-  const end = width - 1 + SWEEP_TAIL
-  const second = cycles < 0.5 ? 0 : (cycles + 0.5) % 1
-  return [start + coast(progress) * (end - start), start + coast(second) * (end - start)]
+/** One semi-implicit Euler step, capped and ordered like the update footer. */
+export function springStep(spring: Spring, target: number, deltaTime: number): boolean {
+  const elapsed = Math.min(RAIL_MAX_STEP_MS, Math.max(0, deltaTime)) / 1_000
+  spring.velocity +=
+    (RAIL_STIFFNESS * (target - spring.value) - RAIL_DAMPING * spring.velocity) * elapsed
+  spring.value += spring.velocity * elapsed
+
+  if (springAtRest(spring, target)) {
+    spring.value = target
+    spring.velocity = 0
+    return false
+  }
+  return true
+}
+
+/** Native glow geometry: a radius-6 highlight sweeping the filled span. */
+export function railGlowCenter(pulse: number, filled: number): number {
+  const span = Math.max(1, filled + RAIL_GLOW_RADIUS * 2)
+  return (pulse % 1) * span - RAIL_GLOW_RADIUS
+}
+
+export function railGlowLevel(index: number, center: number): number {
+  const distance = Math.abs(index - center)
+  if (distance >= RAIL_GLOW_RADIUS) return 0
+  return (1 - distance / RAIL_GLOW_RADIUS) ** 2
+}
+
+/** The 32-step palette lookup the footer uses for the rail, mirrored here. */
+export function railBrightness(level: number): number {
+  return Math.round(clamp(level) * RAIL_RAMP_STEPS) / RAIL_RAMP_STEPS
+}
+
+/**
+ * The footer crosses its 30-cell rail in 900 ms. A wider rail keeps the same
+ * cell speed by stretching the period, so the highlight never turns into a blur.
+ */
+export function railTravelPeriod(width: number): number {
+  const cells = Math.max(1, width + RAIL_GLOW_RADIUS * 2)
+  return Math.max(RAIL_PULSE_MS, (cells / (30 + RAIL_GLOW_RADIUS * 2)) * RAIL_PULSE_MS)
 }
 
 /** The number of whole cells filled at a fraction. */
@@ -40,8 +79,7 @@ export function fillCells(fraction: number, width: number): number {
   return Math.max(0, Math.min(cells, Math.round(clamp(fraction) * cells)))
 }
 
-/** Eased fill value between two fractions. */
-export function fillAt(from: number, to: number, elapsed: number): number {
-  const progress = clamp(elapsed / FILL_DURATION)
-  return from + (to - from) * smootherstep(progress)
+/** Completion wash, eased over the footer's 420 ms transition. */
+export function completionAt(elapsed: number): number {
+  return smoothstep(clamp(elapsed / RAIL_COMPLETION_MS))
 }
