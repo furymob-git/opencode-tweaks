@@ -241,6 +241,66 @@ export function turnStartedAt(
   return undefined
 }
 
+/**
+ * The line between this turn and the previous one. The busy timestamp is the
+ * real start; a newer user message means the session record has not caught up
+ * with a turn that just started. A steering message also moves the line
+ * forward, which only makes the end check stricter.
+ */
+export function turnBoundary(
+  startedAt: number | undefined,
+  messages: readonly unknown[],
+): number | undefined {
+  let latestUser: number | undefined
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = record(messages[index])
+    if (message?.type !== "user") continue
+    latestUser = messageCreated(message)
+    break
+  }
+
+  const started = numberValue(startedAt)
+  if (started === undefined) return latestUser
+  if (latestUser === undefined) return started
+  return Math.max(started, latestUser)
+}
+
+/**
+ * Whether the turn that started before `boundary` has ended. The client writes
+ * an `idle` message when an execution finishes, before the session status
+ * refresh lands. That marker lets the strip hide even when the status store
+ * still reports the old turn as running.
+ */
+export function turnEnded(messages: readonly unknown[], boundary?: number): boolean {
+  const end = numberValue(boundary)
+  if (end === undefined) return false
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = record(messages[index])
+    if (message?.type !== "idle") continue
+    const created = messageCreated(message)
+    return created !== undefined && created >= end
+  }
+
+  return false
+}
+
+/**
+ * The session clock flips to idle when an execution ends. Only compare the
+ * timestamps while the recorded busy start is still the boundary; once a newer
+ * user message exists, the session record belongs to the previous turn.
+ */
+export function turnEndedByClock(
+  times: { readonly busy?: number; readonly idle?: number } | undefined,
+  boundary?: number,
+): boolean {
+  const busy = numberValue(times?.busy)
+  const idle = numberValue(times?.idle)
+  if (busy === undefined || idle === undefined) return false
+  if (numberValue(boundary) !== busy) return false
+  return idle >= busy
+}
+
 function toolLabel(name: string, preparing: boolean): string {
   switch (name) {
     case "bash":

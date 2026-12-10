@@ -35,6 +35,9 @@ import {
   planProgress,
   progressVisible,
   readPlan,
+  turnBoundary,
+  turnEnded,
+  turnEndedByClock,
   turnStartedAt,
 } from "../progress/plan"
 import { progressSetting, progressTweak } from "./progress"
@@ -369,12 +372,22 @@ export function ProgressStrip(props: {
 
   const messages = createMemo(() => props.context.data.session.message.list(props.sessionID) ?? [])
   const session = createMemo(() => props.context.data.session.get(props.sessionID))
-  const running = () => props.context.data.session.status(props.sessionID) === "running"
   const failed = () => {
     const outcome = session()?.outcome
     return outcome === "failed" || outcome === "interrupted"
   }
   const startedAt = createMemo(() => turnStartedAt(session()?.time?.busy, messages()))
+  const boundary = createMemo(() => turnBoundary(startedAt(), messages()))
+  // The status store can trail the execution events. The client writes an idle
+  // message when the turn ends and the session clock records the idle moment,
+  // so the strip stops on either signal instead of waiting for the next prompt
+  // to clear a stale running status.
+  const running = createMemo(
+    () =>
+      props.context.data.session.status(props.sessionID) === "running" &&
+      !turnEnded(messages(), boundary()) &&
+      !turnEndedByClock(session()?.time, boundary()),
+  )
   const plan = createMemo(() =>
     readPlan({
       messages: messages(),
@@ -560,6 +573,23 @@ export function ProgressStrip(props: {
   })
 
   const theme = () => props.context.theme
+  const agents = createMemo(
+    () =>
+      props.context.data.location.agent.list(session()?.location ?? props.context.location) ?? [],
+  )
+  const sessionAgent = createMemo(() => {
+    const id = session()?.agent
+    return id ? agents().find((agent) => agent.id === id) : undefined
+  })
+  // Agent colours are six-digit hex values in the config. Anything else falls
+  // back to the theme, with amber reserved for Plan.
+  const agentColor = (): ColorInput => {
+    const color = sessionAgent()?.color
+    if (color && /^#[0-9a-f]{6}$/i.test(color)) return color
+    return session()?.agent === "plan"
+      ? theme().text.feedback.warning.base
+      : theme().hue.accent[200]
+  }
   const headingColor = () => {
     if (linger()) {
       return summary()?.complete && !failed()
@@ -607,7 +637,7 @@ export function ProgressStrip(props: {
           complete={barComplete()}
           stopped={barStopped()}
           animations={animate()}
-          fillColor={theme().text.feedback.info.base}
+          fillColor={agentColor()}
           activeColor={theme().text.base}
           trackColor={theme().text.muted}
           successColor={theme().text.feedback.success.base}
