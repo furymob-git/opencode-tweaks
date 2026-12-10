@@ -240,8 +240,10 @@ function PasswordDialog(props: {
             <text width={11} flexShrink={0} fg={theme().text.muted}>
               Brute force
             </text>
-            <text fg={strengthColor()}>{bar().filled}</text>
-            <text fg={theme().text.muted}>{bar().empty}</text>
+            <text flexShrink={0}>
+              <span style={{ fg: strengthColor() }}>{bar().filled}</span>
+              <span style={{ fg: theme().text.muted }}>{bar().empty}</span>
+            </text>
             <box flexGrow={1} justifyContent="flex-end">
               <text fg={strengthColor()}>
                 {strength().label} - {strength().bits} bits
