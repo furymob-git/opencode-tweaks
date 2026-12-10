@@ -3,8 +3,9 @@ import { defineTweak, type TweakSetting } from "./types"
 /**
  * The progress strip reads the plan the agent already writes with `todowrite`.
  * The default paths add no model tool and no prompt text. The optional model
- * estimate asks the model for a percentage and costs a few tokens per step;
- * while it is off, turning the strip on cannot make a turn more expensive.
+ * estimate asks the model for an invisible completion link and costs a few
+ * tokens per reply; while it is off, turning the strip on cannot make a turn
+ * more expensive.
  */
 export const progressTweak = defineTweak({
   id: "progress",
@@ -54,7 +55,7 @@ export const progressTweak = defineTweak({
       id: "estimate",
       title: "Model estimate",
       description:
-        "Ask the model for its own completion percentage. Adds a few cached tokens per step; the strip falls back to activity when the model has no estimate.",
+        "Ask the model for an invisible completion link in its reply. Adds a few cached tokens per reply with no extra request; the strip falls back to activity when the model has no estimate.",
       category: "Display",
       kind: "boolean",
       default: false,

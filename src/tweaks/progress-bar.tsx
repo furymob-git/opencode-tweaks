@@ -370,6 +370,10 @@ export function ProgressStrip(props: {
   const messages = createMemo(() => props.context.data.session.message.list(props.sessionID) ?? [])
   const session = createMemo(() => props.context.data.session.get(props.sessionID))
   const running = () => props.context.data.session.status(props.sessionID) === "running"
+  const failed = () => {
+    const outcome = session()?.outcome
+    return outcome === "failed" || outcome === "interrupted"
+  }
   const startedAt = createMemo(() => turnStartedAt(session()?.time?.busy, messages()))
   const plan = createMemo(() =>
     readPlan({
@@ -391,7 +395,8 @@ export function ProgressStrip(props: {
     const currentPlan = plan()
     if (currentPlan?.fresh) return planProgress(currentPlan)
     const currentEstimate = estimate()
-    if (currentEstimate) return estimateSummary(currentEstimate)
+    // A successful turn end is completion; the model does not need to write 100.
+    if (currentEstimate) return estimateSummary(currentEstimate, !running() && !failed())
     if (currentPlan) return planProgress(currentPlan)
     return undefined
   })
@@ -515,10 +520,6 @@ export function ProgressStrip(props: {
     if (lingerTimer) clearTimeout(lingerTimer)
   })
 
-  const failed = () => {
-    const outcome = session()?.outcome
-    return outcome === "failed" || outcome === "interrupted"
-  }
   const fraction = () => summary()?.fraction ?? 0
   const indeterminate = () => summary() === undefined && running()
   const barActive = () => running() && summary()?.complete !== true && !linger()

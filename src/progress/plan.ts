@@ -38,7 +38,8 @@ export interface ProgressSummary {
   readonly source: "plan" | "estimate"
   readonly fraction: number
   readonly complete: boolean
-  readonly count: string
+  /** The `3/5` or `67%` count; absent when a turn finishes without one. */
+  readonly count?: string
   readonly current?: Todo
 }
 

@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest"
 import { createFeedbackGate, PROGRESS_INSTRUCTION } from "./feedback"
 
 describe("progress feedback gate", () => {
+  it("keeps the marker invisible and inside the reply", () => {
+    expect(PROGRESS_INSTRUCTION).toContain('[\u200B](\u200B "N")')
+    expect(PROGRESS_INSTRUCTION).toMatch(/renders as nothing/)
+    expect(PROGRESS_INSTRUCTION).toMatch(/next line/)
+    expect(PROGRESS_INSTRUCTION).toMatch(/never the link alone/i)
+    expect(PROGRESS_INSTRUCTION).toMatch(/99 at most/)
+    expect(PROGRESS_INSTRUCTION).toMatch(/successful turn end/)
+    expect(PROGRESS_INSTRUCTION).not.toMatch(/%\s*N/)
+  })
+
   it("stays silent until the estimate is enabled", () => {
     const gate = createFeedbackGate()
 
