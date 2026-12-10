@@ -132,7 +132,7 @@ function TweaksDialog(props: DialogProps) {
     return tweaks.map((tweak) => ({
       id: tweakRowID(tweak),
       title: tweak.title,
-      category: tweak.category,
+      category: tweak.section,
       description: tweak.description,
       footer: () => summarize(tweak),
       activate: () => openTweak(tweak),
@@ -161,10 +161,8 @@ function TweaksDialog(props: DialogProps) {
   const visible = createMemo(() => filterRows(rows(), filter()))
 
   const display = createMemo<DisplayRow[]>(() => {
-    // The tweak list is one row per entry, like the theme list; the settings
-    // page keeps its category headers, like the settings screen.
-    if (view().kind === "tweaks") return visible().map((row) => ({ kind: "row", row }))
-
+    // Both the tweak list and a tweak's settings group their rows, like the
+    // settings screen, so sections stay visible and search skips empty ones.
     const result: DisplayRow[] = []
     for (const [category, group] of groupRows(visible())) {
       if (category) result.push({ kind: "category", title: category })

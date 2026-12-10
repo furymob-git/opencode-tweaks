@@ -8,7 +8,7 @@ export const quotaTweak = defineTweak({
   id: "quota",
   title: "Quota",
   description: "Show provider quota and reset times in the session sidebar.",
-  category: "Quota",
+  section: "Budget",
   settings: [
     {
       id: "enabled",

@@ -9,7 +9,7 @@ export const modelTweak = defineTweak({
   id: "model",
   title: "Model",
   description: "Show the current model's list price and peak state in the sidebar.",
-  category: "Session",
+  section: "Usage",
   settings: [
     {
       id: "enabled",
