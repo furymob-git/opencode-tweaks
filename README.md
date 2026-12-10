@@ -304,10 +304,11 @@ conversation and then takes the repository version, so neither side is lost. Rep
 running one is refused, and a recovery copy is written before a replacement starts.
 
 `Set password` encrypts a portable file. The password is never written to disk: it derives an AES-256-GCM key through
-scrypt, and the file header is authenticated too. Once a password is entered for a conversation, it stays in memory
-until this OpenCode window closes. `Lock now` forgets it immediately, and turning `Keep unlocked` off asks again for
-each operation. There is no recovery key, so a lost password means a lost file; use a long passphrase of at least 12
-characters. A locked file shows only as `Locked portable` until it is unlocked.
+scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty` bar with a
+conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. Once a password is entered for a
+conversation, it stays in memory until this OpenCode window closes. `Lock now` forgets it immediately, and turning
+`Keep unlocked` off asks again for each operation. There is no recovery key, so a lost password means a lost file; use a
+long passphrase of at least 12 characters. A locked file shows only as `Locked portable` until it is unlocked.
 
 The file is a full session transcript, including tool output and file contents. Exports replace the workspace and home
 directories with `<workspace>` and `~` by default, so they carry no username or machine-specific location; prompt text
@@ -347,6 +348,7 @@ src/
     format.ts       legacy JSON format, paths, and validation
     container.ts    Brotli container and AES-256-GCM encryption
     anonymize.ts    workspace and home path replacement
+    strength.ts     conservative password entropy estimate
     sync.ts         sync decision between the file and the local session
     store.ts        scan, temporary-file writes, and recovery files
   usage/
