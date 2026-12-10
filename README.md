@@ -305,7 +305,8 @@ running one is refused, and a recovery copy is written before a replacement star
 
 `Set password` encrypts a portable file. The password is never written to disk: it derives an AES-256-GCM key through
 scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty` bar with a
-conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. Once a password is entered for a
+conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. The new password is asked twice in the
+same dialog, and a short or mismatched password is reported inline without closing it. Once a password is entered for a
 conversation, it stays in memory until this OpenCode window closes. `Lock now` forgets it immediately, and turning
 `Keep unlocked` off asks again for each operation. There is no recovery key, so a lost password means a lost file; use a
 long passphrase of at least 12 characters. A locked file shows only as `Locked portable` until it is unlocked.
