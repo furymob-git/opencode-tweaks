@@ -77,6 +77,9 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const sanitize = () => setting("sanitize") === true
   const tabsSetting = () => setting("tabs") === true
   const tabsOn = () => tabsSetting() && context.ui.tabs.enabled()
+  // Portable files belong to the workspace the TUI is showing. An RPC without
+  // a location reaches the server's default location, which is not the project.
+  const workspaceLocation = () => ({ directory: context.data.location.default().directory })
 
   function toast(variant: "info" | "success" | "warning" | "error", message: string): void {
     context.ui.toast.show({ variant, title: "Portable", message })
@@ -130,7 +133,9 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   }
 
   async function scan(): Promise<PortableScanView> {
-    const result = (await rpcReady(() => context.client.rpc(Portable).scan({}))) as {
+    const result = (await rpcReady(() =>
+      context.client.rpc(Portable).scan({}, { location: workspaceLocation() }),
+    )) as {
       directory: string
       entries: PortableEntry[]
     }
@@ -198,10 +203,13 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       if (session.parentID) throw new Error("Only root conversations can be portable")
 
       const data = await exportSession(sessionID)
-      const written = (await context.client.rpc(Portable).write({
-        data,
-        createOnly: true,
-      })) as { path: string }
+      const written = (await context.client.rpc(Portable).write(
+        {
+          data,
+          createOnly: true,
+        },
+        { location: workspaceLocation() },
+      )) as { path: string }
       await updateSyncState((draft) => {
         draft[sessionID] = nextState(data.info.time.updated, data.info.time.updated)
       })
@@ -217,10 +225,13 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
 
   async function unmake(row: PortableRow): Promise<PortableActionResult> {
     return exclusive(row.entry.sessionID, async () => {
-      const result = (await context.client.rpc(Portable).remove({
-        sessionID: row.entry.sessionID,
-        expectedUpdatedAt: row.entry.updatedAt,
-      })) as { removed: boolean }
+      const result = (await context.client.rpc(Portable).remove(
+        {
+          sessionID: row.entry.sessionID,
+          expectedUpdatedAt: row.entry.updatedAt,
+        },
+        { location: workspaceLocation() },
+      )) as { removed: boolean }
 
       await updateSyncState((draft) => {
         delete draft[row.entry.sessionID]
@@ -234,11 +245,14 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   async function push(row: PortableRow, force = false): Promise<PortableActionResult> {
     return exclusive(row.entry.sessionID, async () => {
       const data = await exportSession(row.entry.sessionID)
-      const written = (await context.client.rpc(Portable).write({
-        data,
-        force,
-        expectedUpdatedAt: force ? undefined : row.entry.updatedAt,
-      })) as { path: string }
+      const written = (await context.client.rpc(Portable).write(
+        {
+          data,
+          force,
+          expectedUpdatedAt: force ? undefined : row.entry.updatedAt,
+        },
+        { location: workspaceLocation() },
+      )) as { path: string }
 
       await updateSyncState((draft) => {
         draft[row.entry.sessionID] = nextState(data.info.time.updated, data.info.time.updated)
@@ -270,9 +284,12 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         )
       }
 
-      const file = (await context.client.rpc(Portable).read({
-        sessionID: row.entry.sessionID,
-      })) as TransferResponse
+      const file = (await context.client.rpc(Portable).read(
+        {
+          sessionID: row.entry.sessionID,
+        },
+        { location: workspaceLocation() },
+      )) as TransferResponse
       if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
 
       const imported = await importSession(file.data)
@@ -313,14 +330,20 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       assertReplaceable(row)
 
       const local = await exportSession(id)
-      const file = (await context.client.rpc(Portable).read({
-        sessionID: id,
-      })) as TransferResponse
+      const file = (await context.client.rpc(Portable).read(
+        {
+          sessionID: id,
+        },
+        { location: workspaceLocation() },
+      )) as TransferResponse
       if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
 
-      const recovery = (await context.client.rpc(Portable).recovery({
-        data: local,
-      })) as { path: string }
+      const recovery = (await context.client.rpc(Portable).recovery(
+        {
+          data: local,
+        },
+        { location: workspaceLocation() },
+      )) as { path: string }
 
       try {
         await context.client.session.remove({ sessionID: id })
@@ -341,7 +364,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       // The conversation is back; a leftover recovery file is harmless.
       await context.client
         .rpc(Portable)
-        .cleanup({ path: recovery.path })
+        .cleanup({ path: recovery.path }, { location: workspaceLocation() })
         .catch(() => {})
       await updateSyncState((draft) => {
         draft[id] = nextState(row.entry.updatedAt, row.entry.updatedAt)
