@@ -94,7 +94,6 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const enabled = () => setting("enabled") === true
   const startup = () => setting("startup") === true
   const auto = () => setting("auto") === true
-  const sanitize = () => setting("sanitize") === true
   const anonymize = () => setting("anonymize") === true
   const sinceSummary = () => setting("sinceSummary") === true
   const keepUnlocked = () => setting("keepUnlocked") === true
@@ -278,9 +277,12 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   }
 
   async function exportSession(sessionID: string): Promise<PortableTransfer> {
+    // Sanitizing replaces titles, text, paths, attachments, and IDs with
+    // placeholders, so the file could not be reopened as a conversation.
+    // Portable files rely on password encryption and path anonymization.
     const exported = (await context.client.experimental.session.export({
       sessionID,
-      sanitize: sanitize(),
+      sanitize: false,
     })) as unknown as PortableTransfer
     const data = sinceSummary() ? trimToLastSummary(exported) : exported
 
