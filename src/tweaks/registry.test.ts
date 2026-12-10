@@ -10,6 +10,7 @@ describe("tweaks registry", () => {
       ["tokens", "Usage"],
       ["cost", "Usage"],
       ["model", "Usage"],
+      ["progress", "Sessions"],
       ["portable", "Sessions"],
     ])
   })

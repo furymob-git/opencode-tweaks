@@ -11,9 +11,9 @@ optional, and the defaults stay exactly where they are.
 
 ## Status
 
-Early development. The `/tweaks` menu, the OpenCode Go quota sidebar, the `/quota` history report, `/spend`, and
-portable conversations are in place. Both the tweak list and the configuration format may change before the first
-stable release.
+Early development. The `/tweaks` menu with its `Info` tab, the OpenCode Go quota sidebar, the `/quota` history report,
+`/spend`, the `/progress` strip, and portable conversations are in place. Both the tweak list and the configuration
+format may change before the first stable release.
 
 ## Principles
 
@@ -60,14 +60,15 @@ resolve from the config file that contains the entry and must point at a directo
 
 ## Settings
 
-Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits in the title
-row, rows run edge to edge with a selection bar, the selected row's description sits below the list, and the value on
-the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles,
-categories, and descriptions.
+Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: a `Tweaks`/`Info` tab row sits on
+top, the search box fills the row under it, and rows run edge to edge with a selection bar. The selected row's
+description sits below the list, and the value on the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the
+row opens another page. Search matches titles, categories, and descriptions.
 
-The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings cycle
-through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting. `esc` goes back to the
-tweak list from a tweak, and closes the menu from the list.
+The menu has two tabs: `Tweaks` for settings and `Info` for read-only local statistics. Press `tab` to switch between
+them. The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings
+cycle through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting, or to rescan portable
+files from `Info`. `esc` goes back to the tweak list from a tweak or from `Info`, and closes the menu from the list.
 
 The command also appears in the palette under `Tweaks`. Its id is `opencode-tweaks.tweaks` if you want to bind a key in
 `cli.json`.
@@ -111,6 +112,7 @@ Resetting a setting drops the local value, so the option or default applies agai
 | Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.           | On      |
 | Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                  | On      |
 | Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
+| Sessions | `progress` | Live plan progress above the prompt, with no prompt tokens added.  | On      |
 | Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
 
 ### Quota
@@ -281,6 +283,34 @@ it. A model without a schedule shows nothing. The marker stays visible when the 
 `×1`, so the header stays empty at the base price. The badge on the turn cost still records the window each round
 started in.
 
+### Progress
+
+A live strip above the prompt follows the plan the agent already writes with `todowrite`. It reads the todo list from
+the session messages, so it adds no tool, no prompt text, and no model request: it costs `0` prompt tokens, whether it
+is on or off.
+
+The plan is OpenCode's own todo tool, enabled with `experimental.todo: true`. Without a plan, the strip shows an
+indeterminate activity line with the running tool or step and the elapsed time. That label comes from messages already
+on screen, never from the model.
+
+`When to show` defaults to `On /progress`. The strip stays hidden until `/progress` arms the current turn; run it again
+to disarm. The command also works mid-turn, so the bar appears with the turn's real elapsed time instead of starting at
+zero. `Every turn` shows the strip for any running turn that has a plan, without the command. `Activity fallback`
+decides whether `Every turn` also shows the activity line when no plan exists; `/progress` always shows it for the
+armed turn.
+
+`Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
+asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` uses the same shimmer geometry
+as OpenCode's tab pulse on the shared animation clock; turning it off snaps the fill and stops the sweep. `Enabled`
+removes the strip and the command.
+
+The bar counts completed todos, leaves cancelled ones out, and ignores a finished plan from a previous turn. A plan
+written during the current turn is always used, even when the agent writes it at the end.
+
+The `Info` tab of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed turns,
+tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the number of
+enabled tweaks. It is read-only and nothing leaves the machine.
+
 ### Portable conversations
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current
@@ -376,6 +406,12 @@ src/
     sync.ts         sync decision between the file and the local session
     store.ts        scan, temporary-file writes, and recovery files
     vault.ts        Windows Credential Manager password storage
+  progress/
+    plan.ts         todowrite plan selection and display text
+    animation.ts    sweep geometry and eased fill
+    stats.ts        local progress counters
+  info/
+    summary.ts      project and portable totals
   usage/
     messages.ts     message shape and turn selection
     tokens.ts       token sums and formatting
@@ -396,6 +432,10 @@ src/
     limits.ts       daily budget check definition
     spend.ts        spend tweak definition
     spend-dialog.tsx /spend report dialog
+    progress.ts     progress tweak definition
+    progress-sync.ts per-turn arm and local counters
+    progress-bar.tsx custom progress renderable and strip
+    info-panel.tsx  Info tab statistics
     portable.ts     portable tweak definition
     portable-sync.ts import, export, local copies, conflicts, and tab placement
     portable-dialog.tsx /portable list and conflict resolution

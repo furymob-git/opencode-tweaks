@@ -1,0 +1,167 @@
+import type { Context } from "@opencode/plugin/tui/context"
+import { COMPLETION_LINGER_MS } from "../progress/plan"
+import {
+  emptyProgressStats,
+  type ProgressStats,
+  type ProjectProgressStats,
+  projectStats,
+  recordCommand,
+  recordEnd,
+  recordPlan,
+  recordShown,
+} from "../progress/stats"
+import { progressSetting, progressTweak } from "./progress"
+import type { SettingsStore } from "./settings"
+
+export interface ProgressController {
+  /** Whether `/progress` armed the current turn for this session. */
+  armed(sessionID: string): boolean
+  /** Toggle the per-turn arm for the session on screen. */
+  toggle(): void
+  /** Local counters for the workspace this TUI is open in. */
+  stats(): ProjectProgressStats
+  noteShown(): void
+  notePlan(): void
+  noteEnd(trackedMs: number, complete: boolean): void
+  dispose(): void
+}
+
+function workspaceDirectory(context: Context): string {
+  if (context.location?.directory) return context.location.directory
+  try {
+    return context.data.location.default().directory
+  } catch {
+    return "unknown"
+  }
+}
+
+/**
+ * The TUI half of the progress strip. It owns the per-turn arm state and the
+ * local usage counters; the strip itself reads session messages directly, so
+ * no server work and no model request is involved.
+ */
+export function startProgress(context: Context, store: SettingsStore): ProgressController {
+  const [armedState, updateArmed] = context.storage.memory<{
+    sessions: Record<string, boolean>
+  }>("progress-armed", { initial: { sessions: {} } })
+  const [stats, updateStats] = context.storage.store<ProgressStats>("progress-stats", {
+    initial: emptyProgressStats(),
+  })
+
+  const directory = workspaceDirectory(context)
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  const setting = (id: string) => store.read(progressTweak, progressSetting(id)).value
+  const enabled = () => setting("enabled") === true
+
+  function record(mutate: (draft: ProgressStats) => void): void {
+    void updateStats((draft) => mutate(draft)).catch(() => {})
+  }
+
+  function cancelDisarm(sessionID: string): void {
+    const timer = timers.get(sessionID)
+    if (!timer) return
+    clearTimeout(timer)
+    timers.delete(sessionID)
+  }
+
+  function disarm(sessionID: string): void {
+    cancelDisarm(sessionID)
+    if (!armedState.sessions[sessionID]) return
+    updateArmed((draft) => {
+      delete draft.sessions[sessionID]
+    })
+  }
+
+  // The strip lingers for a moment after the turn ends. Keeping the arm for
+  // that same moment keeps the strip from blinking out and back in; a turn
+  // that starts sooner disarms it in the started handler.
+  function scheduleDisarm(sessionID: string): void {
+    if (!armedState.sessions[sessionID] || timers.has(sessionID)) return
+    const timer = setTimeout(() => {
+      timers.delete(sessionID)
+      updateArmed((draft) => {
+        delete draft.sessions[sessionID]
+      })
+    }, COMPLETION_LINGER_MS)
+    timers.set(sessionID, timer)
+  }
+
+  function toggle(): void {
+    const route = context.ui.router.current()
+    if (route.type !== "session") {
+      context.ui.toast.show({
+        variant: "info",
+        title: "Progress",
+        message: "Open a session first.",
+      })
+      return
+    }
+    if (!enabled()) return
+
+    const sessionID = route.sessionID
+    if (armedState.sessions[sessionID]) {
+      disarm(sessionID)
+      context.ui.toast.show({
+        variant: "info",
+        title: "Progress",
+        message: "Progress off for this turn.",
+      })
+      return
+    }
+
+    updateArmed((draft) => {
+      draft.sessions[sessionID] = true
+    })
+    record((draft) => recordCommand(draft, directory, Date.now()))
+
+    const running = context.data.session.status(sessionID) === "running"
+    context.ui.toast.show({
+      variant: "info",
+      title: "Progress",
+      message: running ? "Progress on for this turn." : "Progress armed for the next turn.",
+    })
+  }
+
+  // A turn that starts while the previous turn's linger is still pending is a
+  // new turn, so it must not inherit the old arm. An arm made while idle has
+  // no pending timer and survives into the turn it was made for.
+  const offStarted = context.data.on("session.execution.started", (event) => {
+    if (timers.has(event.data.sessionID)) disarm(event.data.sessionID)
+  })
+  const offSucceeded = context.data.on("session.execution.succeeded", (event) => {
+    scheduleDisarm(event.data.sessionID)
+  })
+  const offFailed = context.data.on("session.execution.failed", (event) => {
+    scheduleDisarm(event.data.sessionID)
+  })
+  const offInterrupted = context.data.on("session.execution.interrupted", (event) => {
+    scheduleDisarm(event.data.sessionID)
+  })
+  const offIdle = context.data.on("session.idle", (event) => {
+    scheduleDisarm(event.data.sessionID)
+  })
+  const offDeleted = context.data.on("session.deleted", (event) => {
+    disarm(event.data.sessionID)
+  })
+
+  return {
+    armed: (sessionID) => armedState.sessions[sessionID] === true,
+    toggle,
+    stats: () => projectStats(stats, directory),
+    noteShown: () => record((draft) => recordShown(draft, directory, Date.now())),
+    notePlan: () => record((draft) => recordPlan(draft, directory, Date.now())),
+    noteEnd: (trackedMs, complete) =>
+      record((draft) => recordEnd(draft, directory, trackedMs, complete, Date.now())),
+    dispose: () => {
+      offStarted()
+      offSucceeded()
+      offFailed()
+      offInterrupted()
+      offIdle()
+      offDeleted()
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    },
+  }
+}
