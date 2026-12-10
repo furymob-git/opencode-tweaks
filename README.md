@@ -300,14 +300,18 @@ zero. `Every turn` shows the strip for any running turn that has a plan or a mod
 shows it for the armed turn.
 
 `Model estimate` is off by default and is the only setting that spends prompt tokens. When it is on, the plugin appends
-one fixed instruction to the system prompt, roughly 30 tokens, and the model starts each new step with a line such as
-`%67`. The instruction is static and sits in the provider's cached prefix. Each marker costs a few output tokens and
-stays in the conversation, so later turns read it from cache. The strip follows the last marker of the current turn,
-shows `67%` as the count, and drives the bar to `67` percent. A turn that fails or is interrupted keeps the red stopped
-state. If the model ignores the instruction, the strip falls back to the activity line instead of inventing a
-percentage. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing. Changing the
-setting mid-session invalidates the cached prefix once. Only the session on screen receives the instruction, so
-subagents and background sessions keep their normal prompt.
+one fixed instruction to the system prompt, roughly 60 tokens, and the model prefixes each visible reply with a hidden
+zero-width link whose label and target are both U+200B and whose title is the percentage, such as
+`[U+200B](U+200B "67")`. The link renders as nothing and the answer follows on the next line, so the conversation stays
+clean and no extra request is made. The instruction is static and sits in the provider's cached prefix; each link costs
+a few output tokens. The strip follows the last link of the current turn, shows `67%` as the count, and drives the bar to
+`67` percent while the turn runs. A successful turn fills the bar and shows `Done` without asking the model for a final
+`100`; the instruction caps the link at `99`. A turn that fails or is interrupted keeps the red stopped state. The
+parser only accepts the exact hidden link at the start of a reply with an answer after it, so a visible percentage, a
+quoted example, or a link-only message never fakes an estimate; the strip falls back to the activity line instead. Turn
+the setting off and the instruction disappears; a turn with no estimate costs nothing. Changing the setting mid-session
+invalidates the cached prefix once. Only the session on screen receives the instruction, so subagents and background
+sessions keep their normal prompt.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
@@ -318,7 +322,8 @@ the track static. `Enabled` removes the strip and the command.
 A plan written during the current turn takes priority over an estimate. An older plan that still has open work follows the
 estimate, so a fresh percentage is not hidden by a stale list. The bar counts completed todos, leaves cancelled ones
 out, and ignores a finished plan from a previous turn. A plan written during the current turn is always used, even when
-the agent writes it at the end. An estimate of `100%` fills and completes the bar the same way a finished plan does.
+the agent writes it at the end. An estimate does not need to reach `100%`: a successful turn end fills and completes
+the bar.
 
 The `Info` tab of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed turns,
 tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the number of

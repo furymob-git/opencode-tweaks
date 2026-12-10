@@ -6,45 +6,66 @@ function assistant(
   text: string,
   created = 1_000,
   extra: Record<string, unknown> = {},
+  partType = "text",
 ): Record<string, unknown> {
   return {
     id,
     type: "assistant",
     time: { created, completed: created + 1 },
-    content: [{ type: "text", text, time: { completed: created + 1 } }],
+    content: [{ type: partType, text, time: { completed: created + 1 } }],
     ...extra,
   }
 }
 
+function hidden(percent: number | string, answer = "Working"): string {
+  return `[\u200B](\u200B "${percent}")\n${answer}`
+}
+
 describe("parseEstimate", () => {
-  it("reads the percentage on the first line", () => {
-    expect(parseEstimate("%67\nWorking on the parser", true)).toBe(67)
-    expect(parseEstimate("  67%  \nnext", true)).toBe(67)
-    expect(parseEstimate("%100\nDone", true)).toBe(100)
-    expect(parseEstimate("%0\n", true)).toBe(0)
+  it("reads the percentage from the hidden link title", () => {
+    expect(parseEstimate(hidden(67))).toBe(67)
+    expect(parseEstimate(hidden(0))).toBe(0)
+    expect(parseEstimate(hidden(100))).toBe(100)
+    expect(parseEstimate(`[\u200B](\u200B '67')\nWorking`)).toBe(67)
+    expect(parseEstimate(`[\u200B](\u200B (67))\nWorking`)).toBe(67)
   })
 
-  it("ignores a partial first line while the text streams", () => {
-    expect(parseEstimate("%6", false)).toBeUndefined()
-    expect(parseEstimate("%67", false)).toBeUndefined()
-    expect(parseEstimate("%67", true)).toBe(67)
+  it("ignores the old visible percentage lines", () => {
+    expect(parseEstimate("%67\nWorking")).toBeUndefined()
+    expect(parseEstimate("67%\nWorking")).toBeUndefined()
   })
 
-  it("rejects a line that is not a whole percentage", () => {
-    expect(parseEstimate("hello\n%50", true)).toBeUndefined()
-    expect(parseEstimate("%101\nnext", true)).toBeUndefined()
-    expect(parseEstimate("%6.5\nnext", true)).toBeUndefined()
-    expect(parseEstimate("%67 done\nnext", true)).toBeUndefined()
-    expect(parseEstimate("", true)).toBeUndefined()
+  it("ignores a link with no answer after its line", () => {
+    expect(parseEstimate(`[\u200B](\u200B "67")`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](\u200B "67")\n`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](\u200B "67")\n   `)).toBeUndefined()
+  })
+
+  it("ignores a link that is not on the first line", () => {
+    expect(parseEstimate(`Planning first.\n${hidden(67)}`)).toBeUndefined()
+  })
+
+  it("rejects a malformed link or a percentage outside 0-100", () => {
+    expect(parseEstimate(`[](#67)\nWorking`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](#67)\nWorking`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](\u200B "101")\nWorking`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](\u200B "6.5")\nWorking`)).toBeUndefined()
+    expect(parseEstimate(`[\u200B](\u200B "67") trailing\nWorking`)).toBeUndefined()
+  })
+
+  it("reads a complete link while the answer is still streaming", () => {
+    expect(parseEstimate(`[\u200B](\u200B "67")\nW`)).toBe(67)
+    expect(parseEstimate(`[\u200B](\u200B "67`)).toBeUndefined()
+    expect(parseEstimate("")).toBeUndefined()
   })
 })
 
 describe("readEstimate", () => {
   it("keeps the last estimate of the current turn", () => {
     const messages = [
-      assistant("old", "%10\nstart", 500),
-      assistant("a", "%40\nstep one", 1_000),
-      assistant("b", "%67\nstep two", 1_100),
+      assistant("old", hidden(10, "start"), 500),
+      assistant("a", hidden(40, "step one"), 1_000),
+      assistant("b", hidden(67, "step two"), 1_100),
     ]
 
     expect(readEstimate({ messages, startedAt: 900 })).toEqual({
@@ -55,40 +76,28 @@ describe("readEstimate", () => {
   })
 
   it("ignores an estimate from a previous turn or past the revert boundary", () => {
-    const messages = [assistant("a", "%40\nstep", 500), assistant("b", "%67\nstep", 1_000)]
+    const messages = [
+      assistant("a", hidden(40, "step"), 500),
+      assistant("b", hidden(67, "step"), 1_000),
+    ]
 
     expect(readEstimate({ messages, startedAt: 900 })?.percent).toBe(67)
     expect(readEstimate({ messages, startedAt: 900, boundary: "b" })).toBeUndefined()
   })
 
-  it("reads a marker in a reasoning block too", () => {
+  it("ignores a hidden link in reasoning or a visible percentage in a reply", () => {
     const messages = [
-      {
-        id: "a",
-        type: "assistant",
-        time: { created: 1_000, completed: 1_001 },
-        content: [
-          { type: "reasoning", text: "%42\nplanning", time: { completed: 1_001 } },
-          { type: "text", text: "Working", time: { completed: 1_001 } },
-        ],
-      },
+      assistant("a", hidden(42), 1_000, {}, "reasoning"),
+      assistant("b", "%42\nWorking", 1_050),
     ]
 
-    expect(readEstimate({ messages, startedAt: 1_000 })?.percent).toBe(42)
+    expect(readEstimate({ messages, startedAt: 1_000 })).toBeUndefined()
   })
 
-  it("skips the text part while its first line is still streaming", () => {
-    const message = {
-      id: "a",
-      type: "assistant",
-      time: { created: 1_000 },
-      content: [{ type: "text", text: "%6", time: {} }],
-    }
+  it("ignores a link-only text part", () => {
+    const messages = [assistant("a", `[\u200B](\u200B "42")`, 1_000)]
 
-    expect(readEstimate({ messages: [message], startedAt: 1_000 })).toBeUndefined()
-    const part = message.content[0]
-    if (part) part.time = { completed: 1_000 }
-    expect(readEstimate({ messages: [message], startedAt: 1_000 })?.percent).toBe(6)
+    expect(readEstimate({ messages, startedAt: 1_000 })).toBeUndefined()
   })
 })
 
@@ -101,5 +110,13 @@ describe("estimateSummary", () => {
       count: "67%",
     })
     expect(estimateSummary({ percent: 100 }).complete).toBe(true)
+  })
+
+  it("completes a successful turn without inventing a count", () => {
+    const done = estimateSummary({ percent: 67 }, true)
+
+    expect(done.complete).toBe(true)
+    expect(done.fraction).toBe(1)
+    expect(done.count).toBeUndefined()
   })
 })

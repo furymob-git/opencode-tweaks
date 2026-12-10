@@ -2,9 +2,14 @@
  * The instruction appended to the system prompt while the model estimate is
  * on. It never changes between turns, so it joins the provider's cached prefix
  * instead of invalidating it.
+ *
+ * The marker is a Markdown link whose label and target are both a zero-width
+ * space and whose title is the percentage. It renders as nothing, so the reply
+ * stays clean, and the answer follows on the next line. A successful turn end
+ * is the completion signal, so the model never has to announce 100.
  */
 export const PROGRESS_INSTRUCTION =
-  "Begin each step with a line containing only %N, your overall completion 0-100. Use 100 only when done. Skip one-step replies."
+  'Prefix each visible reply with a hidden link on its own line, copying the two invisible characters exactly: `[\u200B](\u200B "N")`, where N is your completion 0-100. It renders as nothing; put the answer on the next line, never the link alone. Skip one-step replies. Use 99 at most; a successful turn end marks completion.'
 
 export interface FeedbackGate {
   /**
