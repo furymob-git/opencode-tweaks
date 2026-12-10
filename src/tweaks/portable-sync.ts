@@ -36,7 +36,7 @@ export interface PortableActionResult {
 export interface PortableController {
   scan(): Promise<PortableScanView>
   sync(): Promise<PortableSyncResult>
-  make(sessionID: string): Promise<PortableActionResult>
+  make(sessionID: string, password?: string): Promise<PortableActionResult>
   unmake(row: PortableRow): Promise<PortableActionResult>
   push(row: PortableRow, force?: boolean, password?: string): Promise<PortableActionResult>
   pull(row: PortableRow, password?: string): Promise<PortableActionResult>
@@ -313,7 +313,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
-  async function make(sessionID: string): Promise<PortableActionResult> {
+  async function make(sessionID: string, password?: string): Promise<PortableActionResult> {
     return exclusive(sessionID, async () => {
       const session = context.data.session.get(sessionID)
       if (!session) throw new Error("The conversation is not loaded")
@@ -328,9 +328,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
           data,
           createOnly: true,
           anonymize: anonymize(),
+          password,
         },
         { location: workspaceLocation() },
       )) as { path: string }
+      if (password) rememberPassword(sessionID, password)
       portableIDs.add(sessionID)
       await updateSyncState((draft) => {
         draft[sessionID] = nextState(data.info.time.updated, data.info.time.updated)
