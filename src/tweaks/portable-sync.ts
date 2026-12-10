@@ -13,6 +13,8 @@ export interface PortableRow {
   readonly entry: PortableEntry
   /** Workspace root that holds the .opencode/portable file. */
   readonly directory: string
+  /** Local conversation this portable copy was made from, when this PC knows it. */
+  readonly originID?: string
   readonly localUpdatedAt?: number
   readonly status: SyncDecision | "invalid"
 }
@@ -26,6 +28,7 @@ export interface PortableSyncResult {
   readonly scan: PortableScanView
   readonly imported: number
   readonly pushed: number
+  readonly updated: number
   readonly conflicts: number
   readonly errors: readonly string[]
 }
@@ -45,9 +48,19 @@ export interface PortableController {
   pull(row: PortableRow, password?: string): Promise<PortableActionResult>
   keepBoth(row: PortableRow, password?: string): Promise<PortableActionResult>
   importEntry(row: PortableRow, password?: string): Promise<PortableActionResult>
+  /** A portable copy this PC made from the local conversation, if the file is still there. */
+  copyOf(sessionID: string): string | undefined
+  /** True when this portable copy has a local conversation on this PC. */
+  hasLocal(row: PortableRow): Promise<boolean>
+  /** Fork a portable conversation into a local copy, without switching tabs. */
+  keepLocal(row: PortableRow): Promise<PortableActionResult>
+  /** Merge a portable copy into its local conversation, or delete it when none exists. */
+  makeLocal(row: PortableRow): Promise<PortableActionResult>
+  /** The password this TUI can use for a row, from memory or the Windows vault. */
+  password(row: PortableRow): Promise<string | undefined>
   isUnlocked(sessionID: string): boolean
-  /** True when an unlocked password stays cached for this OpenCode window. */
-  keepsUnlocked(): boolean
+  /** True when this TUI can reuse a password, in memory or across restarts. */
+  remembersPassword(): boolean
   unlock(sessionID: string, password: string): Promise<boolean>
   rekey(
     sessionID: string,
@@ -66,6 +79,7 @@ type TransferResponse = {
 }
 
 type ImportInput = Parameters<Context["client"]["experimental"]["session"]["import"]>[0]
+type SessionFork = Awaited<ReturnType<Context["client"]["session"]["fork"]>>
 
 /**
  * The TUI half of portable conversations: it owns the native export/import
@@ -77,15 +91,25 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     "portable-sync",
     { initial: {} },
   )
+  // A portable conversation is a copy of a local one. The mapping stays on this
+  // PC: another machine imports the portable file without a local origin.
+  const [origins, updateOrigins] = context.storage.store<Record<string, string>>(
+    "portable-origins",
+    { initial: {} },
+  )
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const viewTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const waits = new Set<{
     readonly timer: ReturnType<typeof setTimeout>
     readonly resolve: () => void
   }>()
   const busy = new Set<string>()
   const warned = new Set<string>()
-  // A password stays in memory for this TUI only. It never reaches storage.
+  // A password stays in memory for this TUI only. The Windows vault is the
+  // only other place it can live, and it is always reached through the RPC.
   const unlocked = new Map<string, string>()
+  const vaultCache = new Map<string, string | null>()
+  let vaultAvailable: boolean | undefined
   // Session IDs whose file this TUI has seen. A rename comes from the server,
   // so this set tells the title handler which titles are allowed to carry the
   // marker without scanning the workspace on every rename.
@@ -96,9 +120,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const enabled = () => setting("enabled") === true
   const startup = () => setting("startup") === true
   const auto = () => setting("auto") === true
+  const autoUpdate = () => setting("autoUpdate") === true
   const anonymize = () => setting("anonymize") === true
   const sinceSummary = () => setting("sinceSummary") === true
   const keepUnlocked = () => setting("keepUnlocked") === true
+  const vaultOn = () => setting("vault") === true
   const markerOn = () => setting("marker") === true
   const tabsSetting = () => setting("tabs") === true
   const tabsOn = () => tabsSetting() && context.ui.tabs.enabled()
@@ -110,16 +136,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     context.ui.toast.show({ variant, title: "Portable", message })
   }
 
-  function warnOnce(sessionID: string, message: string): void {
-    const key = `${sessionID}:${message}`
+  function warnOnce(key: string, message: string): void {
     if (warned.has(key)) return
     warned.add(key)
     toast("warning", message)
-  }
-
-  function tabsWarning(): string | undefined {
-    if (!tabsSetting() || context.ui.tabs.enabled()) return undefined
-    return "This conversation is now portable. Session tabs are disabled, so open it from /portable"
   }
 
   function wait(ms: number): Promise<void> {
@@ -157,13 +177,82 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
-  function cachedPassword(sessionID: string): string | undefined {
-    return keepUnlocked() ? unlocked.get(sessionID) : undefined
+  async function vaultUsable(): Promise<boolean> {
+    if (!vaultOn()) return false
+    if (vaultAvailable !== undefined) return vaultAvailable
+
+    try {
+      const result = (await rpcReady(() =>
+        context.client.rpc(Portable).vaultAvailable({}, { location: workspaceLocation() }),
+      )) as { available: boolean }
+      vaultAvailable = result.available
+    } catch {
+      vaultAvailable = false
+    }
+    return vaultAvailable
   }
 
-  function rememberPassword(sessionID: string, password: string): void {
+  async function vaultPassword(sessionID: string): Promise<string | undefined> {
+    if (!vaultOn()) return undefined
+    if (vaultCache.has(sessionID)) return vaultCache.get(sessionID) ?? undefined
+    if (!(await vaultUsable())) return undefined
+
+    try {
+      const result = (await rpcReady(() =>
+        context.client.rpc(Portable).vaultGet({ sessionID }, { location: workspaceLocation() }),
+      )) as { password?: string }
+      const password = result.password
+      vaultCache.set(sessionID, password ?? null)
+      return password
+    } catch {
+      vaultCache.set(sessionID, null)
+      return undefined
+    }
+  }
+
+  async function passwordFor(sessionID: string): Promise<string | undefined> {
+    return unlocked.get(sessionID) ?? (await vaultPassword(sessionID))
+  }
+
+  async function rememberPassword(sessionID: string, password: string): Promise<void> {
     if (keepUnlocked()) unlocked.set(sessionID, password)
     else unlocked.delete(sessionID)
+
+    if (!vaultOn()) {
+      // A password changed while the vault is off must not leave the previous
+      // one behind for the next time the vault is enabled.
+      forgetVault(sessionID)
+      return
+    }
+    if (!(await vaultUsable())) return
+    vaultCache.set(sessionID, password)
+
+    try {
+      const result = (await rpcReady(() =>
+        context.client
+          .rpc(Portable)
+          .vaultSet({ sessionID, password }, { location: workspaceLocation() }),
+      )) as { stored: boolean }
+      if (!result.stored) {
+        warnOnce(
+          `vault:${sessionID}`,
+          "The password could not be stored in the Windows Credential Manager",
+        )
+      }
+    } catch {
+      warnOnce(
+        `vault:${sessionID}`,
+        "The password could not be stored in the Windows Credential Manager",
+      )
+    }
+  }
+
+  function forgetVault(sessionID: string): void {
+    vaultCache.set(sessionID, null)
+    if (vaultAvailable === false) return
+    void rpcReady(() =>
+      context.client.rpc(Portable).vaultRemove({ sessionID }, { location: workspaceLocation() }),
+    ).catch(() => {})
   }
 
   async function unlock(sessionID: string, password: string): Promise<boolean> {
@@ -173,20 +262,23 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         .verify({ sessionID, password }, { location: workspaceLocation() }),
     )) as { ok: boolean }
 
-    if (result.ok) rememberPassword(sessionID, password)
+    if (result.ok) await rememberPassword(sessionID, password)
     return result.ok
   }
 
   function isUnlocked(sessionID: string): boolean {
-    return cachedPassword(sessionID) !== undefined
+    if (unlocked.has(sessionID)) return true
+    const cached = vaultCache.get(sessionID)
+    return vaultOn() && cached !== undefined && cached !== null
   }
 
-  function keepsUnlocked(): boolean {
-    return keepUnlocked()
+  function remembersPassword(): boolean {
+    return keepUnlocked() || vaultOn()
   }
 
   function forget(sessionID: string): void {
     unlocked.delete(sessionID)
+    forgetVault(sessionID)
   }
 
   async function rekey(
@@ -194,11 +286,12 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     currentPassword: string | undefined,
     nextPassword: string | undefined,
   ): Promise<void> {
+    const secret = currentPassword ?? (await passwordFor(sessionID))
     await rpcReady(() =>
       context.client.rpc(Portable).rekey(
         {
           sessionID,
-          currentPassword: currentPassword ?? cachedPassword(sessionID),
+          currentPassword: secret,
           nextPassword,
           anonymize: anonymize(),
         },
@@ -206,8 +299,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       ),
     )
 
-    if (nextPassword) rememberPassword(sessionID, nextPassword)
-    else unlocked.delete(sessionID)
+    if (nextPassword) await rememberPassword(sessionID, nextPassword)
+    else {
+      unlocked.delete(sessionID)
+      forgetVault(sessionID)
+    }
   }
 
   /**
@@ -247,6 +343,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
+  function baseTitle(title: string | undefined): string {
+    return unmarkPortableTitle(title)?.trim() || "Untitled conversation"
+  }
+
   async function scan(): Promise<PortableScanView> {
     const result = (await rpcReady(() =>
       context.client.rpc(Portable).scan({}, { location: workspaceLocation() }),
@@ -261,14 +361,30 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       if (entry.status !== "invalid") portableIDs.add(entry.sessionID)
     }
 
+    // A file that is gone no longer has an origin mapping. Keep invalid files:
+    // their portable copy still exists, even when it cannot be read right now.
+    const present = new Set(entries.map((entry) => entry.sessionID))
+    const stale = Object.keys(origins).filter((id) => !present.has(id))
+    if (stale.length > 0) {
+      await updateOrigins((draft) => {
+        for (const id of stale) delete draft[id]
+      })
+    }
+
     const rows = entries.map<PortableRow>((entry) => {
       if (entry.status === "invalid") {
-        return { entry, directory: result.directory, status: "invalid" }
+        return {
+          entry,
+          directory: result.directory,
+          originID: origins[entry.sessionID],
+          status: "invalid",
+        }
       }
       const local = context.data.session.get(entry.sessionID)
       return {
         entry,
         directory: result.directory,
+        originID: origins[entry.sessionID],
         localUpdatedAt: local?.time.updated,
         status: decideSync({
           state: syncState[entry.sessionID],
@@ -281,7 +397,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     return { directory: result.directory, rows }
   }
 
-  async function exportSession(sessionID: string): Promise<PortableTransfer> {
+  async function exportSession(sessionID: string, trim = true): Promise<PortableTransfer> {
     // Sanitizing replaces titles, text, paths, attachments, and IDs with
     // placeholders, so the file could not be reopened as a conversation.
     // Portable files rely on password encryption and path anonymization.
@@ -289,18 +405,25 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       sessionID,
       sanitize: false,
     })) as unknown as PortableTransfer
-    const data = sinceSummary() ? trimToLastSummary(exported) : exported
+    const data = trim && sinceSummary() ? trimToLastSummary(exported) : exported
+
+    // A portable copy must stand alone. A fork points at the local conversation
+    // it came from, which does not exist on the other PC.
+    const info = { ...data.info, fork: undefined }
 
     // The marker belongs to this PC's display setting, never to the shared
     // file. Two machines can then differ without rewriting each other's titles.
-    const title = unmarkPortableTitle(data.info.title)
-    if (title === data.info.title) return data
-    return { ...data, info: { ...data.info, title } }
+    const title = unmarkPortableTitle(info.title)
+    if (title === info.title) return { ...data, info }
+    return { ...data, info: { ...info, title } }
   }
 
   async function importSession(
     data: PortableTransfer,
     directory = workspaceLocation().directory,
+    sessionID?: string,
+    marked = markerOn(),
+    register = true,
   ): Promise<string> {
     // The portable file belongs to the workspace that holds it. Asking the
     // server for its default location can resolve to the process home
@@ -309,8 +432,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     const input = {
       info: {
         ...data.info,
+        id: sessionID ?? data.info.id,
         projectID: location.project.id,
         location: { directory: location.directory },
+        fork: undefined,
       },
       messages: [...data.messages],
       location: { directory: location.directory },
@@ -327,8 +452,8 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     context.data.session.message.invalidate(imported.id)
     await context.data.session.sync(imported.id)
     await context.data.session.message.sync(imported.id).catch(() => {})
-    portableIDs.add(imported.id)
-    await applyTitle(imported.id)
+    if (register) portableIDs.add(imported.id)
+    await applyTitle(imported.id, marked)
     return imported.id
   }
 
@@ -342,38 +467,154 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
+  function closeTab(sessionID: string): void {
+    if (context.ui.tabs.enabled()) context.ui.tabs.close(sessionID)
+  }
+
+  function openInTab(sessionID: string, pin = false): void {
+    if (tabsOn()) {
+      context.ui.tabs.open(sessionID)
+      if (pin) context.ui.tabs.move(sessionID, 0)
+      context.ui.tabs.focus(sessionID)
+      return
+    }
+    context.ui.router.navigate({ type: "session", sessionID })
+  }
+
+  /**
+   * A session cannot be deleted while it is the current route. Close its tab
+   * and step home first; the caller reopens it after the replacement. Returns
+   * whether the session was the current route, so a silent update can put the
+   * reader back on it.
+   */
+  function prepareReplace(sessionID: string): boolean {
+    closeTab(sessionID)
+    const route = context.ui.router.current()
+    if (route.type !== "session" || route.sessionID !== sessionID) return false
+
+    context.ui.router.navigate({ type: "home" })
+    return true
+  }
+
+  function copyOf(sessionID: string): string | undefined {
+    for (const [portableID, origin] of Object.entries(origins)) {
+      if (origin === sessionID) return portableID
+    }
+    return undefined
+  }
+
+  /** Resolve a local conversation even when the TUI cache has not loaded it yet. */
+  async function hasLocalSession(sessionID: string): Promise<boolean> {
+    if (context.data.session.get(sessionID)) return true
+    await context.data.session.sync(sessionID).catch(() => {})
+    return context.data.session.get(sessionID) !== undefined
+  }
+
+  async function hasLocal(row: PortableRow): Promise<boolean> {
+    const originID = origins[row.entry.sessionID]
+    return originID ? hasLocalSession(originID) : false
+  }
+
   async function make(sessionID: string, password?: string): Promise<PortableActionResult> {
     return exclusive(sessionID, async () => {
       const session = context.data.session.get(sessionID)
       if (!session) throw new Error("The conversation is not loaded")
       if (session.parentID) throw new Error("Only root conversations can be portable")
-
-      // Mark before exporting so the session update and the file timestamp
-      // describe the same moment; the export strips the marker from the file.
-      await applyTitle(sessionID)
-      const data = await exportSession(sessionID)
-      const written = (await context.client.rpc(Portable).write(
-        {
-          data,
-          createOnly: true,
-          anonymize: anonymize(),
-          password,
-        },
-        { location: workspaceLocation() },
-      )) as { path: string }
-      if (password) rememberPassword(sessionID, password)
-      portableIDs.add(sessionID)
-      await updateSyncState((draft) => {
-        draft[sessionID] = nextState(data.info.time.updated, data.info.time.updated)
-      })
-
-      const warning = tabsWarning()
-      if (tabsOn()) {
-        context.ui.tabs.open(sessionID)
-        context.ui.tabs.move(sessionID, 0)
+      if (context.data.session.status(sessionID) === "running") {
+        throw new Error("Wait for the conversation to finish before making it portable")
       }
-      return { path: written.path, warning }
+
+      const existing = copyOf(sessionID)
+      if (existing) {
+        if (!context.data.session.get(existing)) {
+          throw new Error(
+            "This conversation already has a portable copy. Import it from /portable first",
+          )
+        }
+        openInTab(existing, true)
+        if (tabsOn()) closeTab(sessionID)
+        return {
+          sessionID: existing,
+          warning: "This conversation already has a portable copy.",
+        }
+      }
+
+      let fork: SessionFork
+      try {
+        fork = await context.client.session.fork({ sessionID })
+      } catch (error) {
+        if (/forkempty|empty/i.test(errorText(error))) {
+          throw new Error("Send at least one message before making this conversation portable")
+        }
+        throw error
+      }
+
+      const portableID = fork.id
+      let written: { path: string } | undefined
+      let data: PortableTransfer | undefined
+
+      try {
+        await context.data.session.sync(portableID)
+        await context.data.session.message.sync(portableID).catch(() => {})
+        const title = baseTitle(session.title)
+        await context.client.session.update({
+          sessionID: portableID,
+          title: markerOn() ? (markPortableTitle(title) ?? title) : title,
+        })
+        await context.data.session.sync(portableID).catch(() => {})
+
+        data = await exportSession(portableID)
+        written = (await context.client.rpc(Portable).write(
+          {
+            data,
+            createOnly: true,
+            anonymize: anonymize(),
+            password,
+          },
+          { location: workspaceLocation() },
+        )) as { path: string }
+        const updatedAt = data.info.time.updated
+
+        await updateOrigins((draft) => {
+          draft[portableID] = sessionID
+        })
+        if (password) await rememberPassword(portableID, password)
+        portableIDs.add(portableID)
+        await updateSyncState((draft) => {
+          draft[portableID] = nextState(updatedAt, updatedAt)
+        })
+
+        openInTab(portableID, true)
+        if (tabsOn()) closeTab(sessionID)
+
+        return { path: written.path, sessionID: portableID }
+      } catch (error) {
+        await context.client.session.remove({ sessionID: portableID }).catch(() => {})
+        if (written && data) {
+          await context.client
+            .rpc(Portable)
+            .remove(
+              { sessionID: portableID, expectedUpdatedAt: data.info.time.updated },
+              { location: workspaceLocation() },
+            )
+            .catch(() => {})
+        }
+        throw error
+      }
     })
+  }
+
+  async function forgetPortable(sessionID: string, unmarkTitle: boolean): Promise<void> {
+    await updateSyncState((draft) => {
+      delete draft[sessionID]
+    })
+    await updateOrigins((draft) => {
+      delete draft[sessionID]
+    })
+    portableIDs.delete(sessionID)
+    unlocked.delete(sessionID)
+    forgetVault(sessionID)
+    if (unmarkTitle) await applyTitle(sessionID, false)
   }
 
   async function unmake(row: PortableRow): Promise<PortableActionResult> {
@@ -386,12 +627,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         { location: workspaceLocation() },
       )) as { removed: boolean }
 
-      await updateSyncState((draft) => {
-        delete draft[row.entry.sessionID]
-      })
-      portableIDs.delete(row.entry.sessionID)
-      unlocked.delete(row.entry.sessionID)
-      await applyTitle(row.entry.sessionID, false)
+      await forgetPortable(row.entry.sessionID, true)
       return {
         warning: result.removed ? undefined : "There was no portable file to remove",
       }
@@ -401,17 +637,18 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   async function push(
     row: PortableRow,
     force = false,
-    password = cachedPassword(row.entry.sessionID),
+    password?: string,
   ): Promise<PortableActionResult> {
     return exclusive(row.entry.sessionID, async () => {
       const data = await exportSession(row.entry.sessionID)
+      const secret = password ?? (await passwordFor(row.entry.sessionID))
       const written = (await context.client.rpc(Portable).write(
         {
           data,
           force,
           expectedUpdatedAt: force ? undefined : row.entry.updatedAt,
           anonymize: anonymize(),
-          password,
+          password: secret,
         },
         { location: workspaceLocation() },
       )) as { path: string }
@@ -437,10 +674,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
-  async function importEntry(
-    row: PortableRow,
-    password = cachedPassword(row.entry.sessionID),
-  ): Promise<PortableActionResult> {
+  async function importEntry(row: PortableRow, password?: string): Promise<PortableActionResult> {
     return exclusive(row.entry.sessionID, async () => {
       if (await existsOnServer(row.entry.sessionID)) {
         await context.data.session.sync(row.entry.sessionID).catch(() => {})
@@ -449,115 +683,142 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         )
       }
 
+      const secret = password ?? (await passwordFor(row.entry.sessionID))
       const file = (await context.client.rpc(Portable).read(
         {
           sessionID: row.entry.sessionID,
-          password,
+          password: secret,
         },
         { location: workspaceLocation() },
       )) as TransferResponse
       if (file.locked) throw new Error("This portable file is locked. Enter its password first")
-      if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
+      if (!file.data) {
+        if (file.error?.toLowerCase().includes("wrong password")) forget(row.entry.sessionID)
+        throw new Error(file.error ?? "The portable file could not be read")
+      }
 
       const imported = await importSession(file.data, row.directory)
+      const updatedAt = file.data.info.time.updated
+      const localUpdatedAt = context.data.session.get(imported)?.time.updated ?? updatedAt
       await updateSyncState((draft) => {
-        draft[imported] = nextState(row.entry.updatedAt, row.entry.updatedAt)
+        draft[imported] = nextState(updatedAt, localUpdatedAt)
       })
-
-      if (tabsOn()) {
-        context.ui.tabs.open(imported)
-        context.ui.tabs.move(imported, 0)
-      }
+      openInTab(imported, true)
       return { sessionID: imported }
     })
   }
 
-  function assertReplaceable(row: PortableRow): void {
-    const id = row.entry.sessionID
-    if (context.data.session.status(id) === "running") {
+  function assertReplaceable(sessionID: string): void {
+    if (context.data.session.status(sessionID) === "running") {
       throw new Error("Wait for the conversation to finish before replacing it")
     }
-    const route = context.ui.router.current()
-    if (route.type === "session" && route.sessionID === id) {
-      throw new Error("Open another conversation before replacing this one")
-    }
-    if (context.data.session.family(id).length > 1) {
+    if (context.data.session.family(sessionID).length > 1) {
       throw new Error(
         "This conversation has subagent sessions, so it cannot be replaced automatically",
       )
     }
   }
 
-  async function pull(
+  function reopenAfterPull(sessionID: string, focus: boolean): void {
+    if (focus) {
+      openInTab(sessionID, true)
+      return
+    }
+    if (!context.ui.tabs.enabled()) return
+    context.ui.tabs.open(sessionID)
+    if (tabsOn()) context.ui.tabs.move(sessionID, 0)
+  }
+
+  async function pull(row: PortableRow, password?: string): Promise<PortableActionResult> {
+    return replaceFromFile(row, password, true)
+  }
+
+  async function replaceFromFile(
     row: PortableRow,
-    password = cachedPassword(row.entry.sessionID),
+    password: string | undefined,
+    focus: boolean,
   ): Promise<PortableActionResult> {
     const id = row.entry.sessionID
     const session = context.data.session.get(id)
     if (!session) return importEntry(row, password)
 
     return exclusive(id, async () => {
-      assertReplaceable(row)
-
-      const local = await exportSession(id)
-      const file = (await context.client.rpc(Portable).read(
-        {
-          sessionID: id,
-          password,
-        },
-        { location: workspaceLocation() },
-      )) as TransferResponse
-      if (file.locked) throw new Error("This portable file is locked. Enter its password first")
-      if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
-
-      const recovery = (await context.client.rpc(Portable).recovery(
-        {
-          data: local,
-        },
-        { location: workspaceLocation() },
-      )) as { path: string }
+      assertReplaceable(id)
+      const wasCurrent = prepareReplace(id)
 
       try {
-        await context.client.session.remove({ sessionID: id })
-        await importSession(file.data, row.directory)
-      } catch (error) {
+        // The recovery copy keeps the full local transcript, not the trimmed
+        // export that a portable file carries.
+        const local = await exportSession(id, false)
+        const secret = password ?? (await passwordFor(id))
+        const file = (await context.client.rpc(Portable).read(
+          {
+            sessionID: id,
+            password: secret,
+          },
+          { location: workspaceLocation() },
+        )) as TransferResponse
+        if (file.locked) throw new Error("This portable file is locked. Enter its password first")
+        if (!file.data) {
+          if (file.error?.toLowerCase().includes("wrong password")) forget(id)
+          throw new Error(file.error ?? "The portable file could not be read")
+        }
+        const updatedAt = file.data.info.time.updated
+
+        const recovery = (await context.client.rpc(Portable).recovery(
+          {
+            data: local,
+          },
+          { location: workspaceLocation() },
+        )) as { path: string }
+
+        let removed = false
         try {
-          await importSession(local, row.directory)
-        } catch {
+          await context.client.session.remove({ sessionID: id })
+          removed = true
+          await importSession(file.data, row.directory)
+        } catch (error) {
+          if (!removed) {
+            throw new Error(
+              `The conversation could not be replaced. Recovery file: ${recovery.path}. ${errorText(error)}`,
+            )
+          }
+          try {
+            await importSession(local, row.directory)
+          } catch {
+            throw new Error(
+              `The repository version could not be imported and the local copy could not be restored. Recovery file: ${recovery.path}. ${errorText(error)}`,
+            )
+          }
           throw new Error(
-            `The repository version could not be imported and the local copy could not be restored. Recovery file: ${recovery.path}. ${errorText(error)}`,
+            `The repository version could not be imported. The local copy was restored. ${errorText(error)}`,
           )
         }
-        throw new Error(
-          `The repository version could not be imported. The local copy was restored. ${errorText(error)}`,
-        )
-      }
 
-      // The conversation is back; a leftover recovery file is harmless.
-      await context.client
-        .rpc(Portable)
-        .cleanup({ path: recovery.path }, { location: workspaceLocation() })
-        .catch(() => {})
-      await updateSyncState((draft) => {
-        draft[id] = nextState(row.entry.updatedAt, row.entry.updatedAt)
-      })
-      if (tabsOn()) {
-        context.ui.tabs.open(id)
-        context.ui.tabs.move(id, 0)
+        // The conversation is back; a leftover recovery file is harmless.
+        await context.client
+          .rpc(Portable)
+          .cleanup({ path: recovery.path }, { location: workspaceLocation() })
+          .catch(() => {})
+        const localUpdatedAt = context.data.session.get(id)?.time.updated ?? updatedAt
+        await updateSyncState((draft) => {
+          draft[id] = nextState(updatedAt, localUpdatedAt)
+        })
+        reopenAfterPull(id, focus || wasCurrent)
+        return { sessionID: id }
+      } catch (error) {
+        if (context.data.session.get(id)) reopenAfterPull(id, focus || wasCurrent)
+        throw error
       }
-      return { sessionID: id }
     })
   }
 
-  async function keepBoth(
-    row: PortableRow,
-    password = cachedPassword(row.entry.sessionID),
-  ): Promise<PortableActionResult> {
+  async function keepBoth(row: PortableRow, password?: string): Promise<PortableActionResult> {
     const session = context.data.session.get(row.entry.sessionID)
     if (!session) throw new Error("The conversation is not loaded")
-    assertReplaceable(row)
+    assertReplaceable(row.entry.sessionID)
 
-    const title = unmarkPortableTitle(session.title)?.trim() || "Untitled conversation"
+    const title = baseTitle(session.title)
     const fork = await context.client.session.fork({ sessionID: row.entry.sessionID })
     try {
       await context.client.session.update({
@@ -576,6 +837,187 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
+  async function keepLocal(row: PortableRow): Promise<PortableActionResult> {
+    const portableID = row.entry.sessionID
+    return exclusive(portableID, async () => {
+      const existing = origins[portableID]
+      if (existing && (await hasLocalSession(existing))) {
+        return {
+          sessionID: existing,
+          warning: "This portable conversation already has a local copy.",
+        }
+      }
+
+      const session = context.data.session.get(portableID)
+      if (!session) throw new Error("The portable conversation is not loaded on this PC")
+
+      let fork: SessionFork
+      try {
+        fork = await context.client.session.fork({ sessionID: portableID })
+      } catch (error) {
+        if (/forkempty|empty/i.test(errorText(error))) {
+          throw new Error("This portable conversation has no messages to copy")
+        }
+        throw error
+      }
+
+      try {
+        await context.data.session.sync(fork.id)
+        await context.data.session.message.sync(fork.id).catch(() => {})
+        await context.client.session.update({
+          sessionID: fork.id,
+          title: baseTitle(session.title),
+        })
+        await context.data.session.sync(fork.id).catch(() => {})
+        await updateOrigins((draft) => {
+          draft[portableID] = fork.id
+        })
+        return { sessionID: fork.id }
+      } catch (error) {
+        await context.client.session.remove({ sessionID: fork.id }).catch(() => {})
+        throw error
+      }
+    })
+  }
+
+  async function restoreLocal(
+    sessionID: string,
+    transfer: PortableTransfer,
+    directory: string,
+  ): Promise<void> {
+    await context.client.session.remove({ sessionID }).catch(() => {})
+    await importSession(transfer, directory, sessionID, false, false).catch(() => {})
+  }
+
+  async function makeLocal(row: PortableRow): Promise<PortableActionResult> {
+    const portableID = row.entry.sessionID
+    return exclusive(portableID, async () => {
+      assertReplaceable(portableID)
+      const transfer = await exportSession(portableID, false)
+      const recovery = (await context.client.rpc(Portable).recovery(
+        {
+          data: transfer,
+        },
+        { location: workspaceLocation() },
+      )) as { path: string }
+
+      const originID = origins[portableID]
+      const hasLocal = originID ? await hasLocalSession(originID) : false
+
+      // No local conversation: the portable copy is the only one. Remove the
+      // file first, so a refused removal leaves the tab and session intact.
+      if (!originID || !hasLocal) {
+        prepareReplace(portableID)
+        try {
+          await context.client.rpc(Portable).remove(
+            {
+              sessionID: portableID,
+              expectedUpdatedAt: row.entry.updatedAt,
+            },
+            { location: workspaceLocation() },
+          )
+        } catch (error) {
+          openInTab(portableID, true)
+          throw error
+        }
+
+        const removed = await context.client.session
+          .remove({ sessionID: portableID })
+          .then(() => true)
+          .catch(() => false)
+        await forgetPortable(portableID, !removed)
+        if (!removed) {
+          openInTab(portableID)
+          return {
+            warning: `The file was removed, but the portable copy stays as a local conversation. Recovery file: ${recovery.path}`,
+          }
+        }
+        return {
+          warning: `The portable copy was deleted. Recovery file: ${recovery.path}`,
+        }
+      }
+
+      if (originID === portableID) throw new Error("The portable copy points to itself")
+      assertReplaceable(originID)
+
+      // The local copy is replaced, so its full transcript goes to a recovery
+      // file before anything is removed.
+      const localTransfer = await exportSession(originID, false)
+      const localRecovery = (await context.client.rpc(Portable).recovery(
+        {
+          data: localTransfer,
+        },
+        { location: workspaceLocation() },
+      )) as { path: string }
+
+      prepareReplace(originID)
+      prepareReplace(portableID)
+
+      // Free both sets of message IDs before importing the portable transcript
+      // under the local ID: the import refuses IDs that are still taken by the
+      // portable session.
+      try {
+        await context.client.session.remove({ sessionID: originID })
+      } catch (error) {
+        openInTab(originID)
+        throw new Error(
+          `The local copy could not be replaced. Recovery files: ${localRecovery.path}, ${recovery.path}. ${errorText(error)}`,
+        )
+      }
+
+      try {
+        await context.client.session.remove({ sessionID: portableID })
+      } catch (error) {
+        await restoreLocal(originID, localTransfer, row.directory)
+        openInTab(originID)
+        throw new Error(
+          `The portable copy could not be deleted, so it was not merged. The local copy was restored. Recovery files: ${localRecovery.path}, ${recovery.path}. ${errorText(error)}`,
+        )
+      }
+
+      try {
+        await importSession(transfer, row.directory, originID, false, false)
+      } catch (error) {
+        await restoreLocal(originID, localTransfer, row.directory)
+        openInTab(originID)
+        throw new Error(
+          `The portable copy could not be merged. The local copy was restored. Recovery files: ${localRecovery.path}, ${recovery.path}. ${errorText(error)}`,
+        )
+      }
+
+      // The local conversation now holds the portable transcript. Removing the
+      // file last means a refused removal can be retried without losing the
+      // portable copy: the next scan imports it again.
+      try {
+        await context.client.rpc(Portable).remove(
+          {
+            sessionID: portableID,
+            expectedUpdatedAt: row.entry.updatedAt,
+          },
+          { location: workspaceLocation() },
+        )
+      } catch (error) {
+        openInTab(originID)
+        return {
+          sessionID: originID,
+          warning: `The local conversation is up to date, but the portable file could not be removed. ${errorText(error)}`,
+        }
+      }
+
+      await forgetPortable(portableID, false)
+      await context.client
+        .rpc(Portable)
+        .cleanup({ path: localRecovery.path }, { location: workspaceLocation() })
+        .catch(() => {})
+      await context.client
+        .rpc(Portable)
+        .cleanup({ path: recovery.path }, { location: workspaceLocation() })
+        .catch(() => {})
+      openInTab(originID)
+      return { sessionID: originID }
+    })
+  }
+
   function ensureTabs(view: PortableScanView): void {
     if (!tabsOn()) return
 
@@ -589,18 +1031,27 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
+  async function warmPasswords(view: PortableScanView): Promise<void> {
+    if (!vaultOn()) return
+    await Promise.all(
+      view.rows.filter((row) => row.entry.locked).map((row) => passwordFor(row.entry.sessionID)),
+    )
+  }
+
   async function sync(): Promise<PortableSyncResult> {
     const view = await scan()
+    await warmPasswords(view)
     const errors: string[] = []
     let imported = 0
     let pushed = 0
+    let updated = 0
     let conflicts = 0
 
     for (const row of view.rows) {
       const id = row.entry.sessionID
 
       if (row.status === "invalid") continue
-      const password = cachedPassword(id)
+      const password = await passwordFor(id)
       if (row.entry.locked && !password) continue
 
       if (row.status === "import") {
@@ -635,15 +1086,29 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         continue
       }
 
-      // A newer repository file is never pulled over a local session without
-      // the explicit choice in the dialog; the tab may hold unsaved input.
+      if (row.status === "pull") {
+        // A newer file wins over a local copy that did not change since the last
+        // sync. A real conflict still goes to the dialog.
+        if (!autoUpdate()) {
+          conflicts += 1
+          continue
+        }
+        try {
+          await replaceFromFile(row, password, false)
+          updated += 1
+        } catch (error) {
+          errors.push(errorText(error))
+        }
+        continue
+      }
+
       conflicts += 1
     }
 
     const fresh = await scan()
     await applyTitles(fresh)
     ensureTabs(fresh)
-    return { scan: fresh, imported, pushed, conflicts, errors }
+    return { scan: fresh, imported, pushed, updated, conflicts, errors }
   }
 
   function open(sessionID: string): void {
@@ -658,31 +1123,41 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     if (disposed || !enabled() || !startup()) return
 
     const view = await scan()
+    await warmPasswords(view)
     for (const row of view.rows) {
       if (disposed) return
-      if (row.status !== "import") continue
-      const password = cachedPassword(row.entry.sessionID)
+      if (row.status === "invalid") continue
+      const id = row.entry.sessionID
+      const password = await passwordFor(id)
       if (row.entry.locked && !password) continue
-      // A slow session load can make an existing conversation look missing.
-      // Importing it would only conflict, so adopt the server copy instead.
-      if (await existsOnServer(row.entry.sessionID)) {
-        await context.data.session.sync(row.entry.sessionID).catch(() => {})
+
+      if (row.status === "pull") {
+        if (!autoUpdate()) continue
+        try {
+          await replaceFromFile(row, password, false)
+        } catch (error) {
+          if (errorText(error).toLowerCase().includes("wrong password")) forget(id)
+          warnOnce(`${id}:${errorText(error)}`, errorText(error))
+        }
         continue
       }
-      try {
-        await importEntry(row, password)
-      } catch (error) {
-        warnOnce(row.entry.sessionID, errorText(error))
-      }
-    }
 
-    if (disposed) return
-    const fresh = await scan()
-    if (disposed) return
-    for (const row of fresh.rows) {
-      const id = row.entry.sessionID
-      const password = cachedPassword(id)
-      if (row.entry.locked && !password) continue
+      if (row.status === "import") {
+        // A slow session load can make an existing conversation look missing.
+        // Importing it would only conflict, so adopt the server copy instead.
+        if (await existsOnServer(id)) {
+          await context.data.session.sync(id).catch(() => {})
+          continue
+        }
+        try {
+          await importEntry(row, password)
+        } catch (error) {
+          if (errorText(error).toLowerCase().includes("wrong password")) forget(id)
+          warnOnce(`${id}:${errorText(error)}`, errorText(error))
+        }
+        continue
+      }
+
       if (row.status === "in-sync") {
         if (syncState[id]) continue
         await updateSyncState((draft) => {
@@ -690,16 +1165,22 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         })
         continue
       }
+
       // A turn that ended just before the TUI closed may not have reached the
       // file. Push it now, without ever overwriting a file that moved on.
       if (row.status === "push" && context.data.session.status(id) !== "running") {
         try {
           await push(row, false, password)
         } catch (error) {
-          warnOnce(id, errorText(error))
+          if (errorText(error).toLowerCase().includes("wrong password")) forget(id)
+          warnOnce(`${id}:${errorText(error)}`, errorText(error))
         }
       }
     }
+
+    if (disposed) return
+    const fresh = await scan()
+    if (disposed) return
     await applyTitles(fresh)
     ensureTabs(fresh)
   }
@@ -714,9 +1195,9 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       const view = await scan()
       const row = view.rows.find((item) => item.entry.sessionID === sessionID)
       if (!row || row.status === "invalid") return
-      const password = cachedPassword(sessionID)
+      const password = await passwordFor(sessionID)
       if (row.entry.locked && !password) {
-        warnOnce(sessionID, "Unlock this portable file so Auto export can save it")
+        warnOnce(`${sessionID}:unlock`, "Unlock this portable file so Auto export can save it")
         return
       }
 
@@ -729,12 +1210,49 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       }
 
       warnOnce(
-        sessionID,
+        `${sessionID}:changed`,
         "The repository file changed or differs from this conversation. Open /portable to resolve.",
       )
     } catch (error) {
-      warnOnce(sessionID, errorText(error))
+      if (errorText(error).toLowerCase().includes("wrong password")) forget(sessionID)
+      warnOnce(`${sessionID}:${errorText(error)}`, errorText(error))
     }
+  }
+
+  async function autoUpdateOnView(sessionID: string): Promise<void> {
+    if (disposed || !enabled() || !autoUpdate()) return
+    if (busy.has(sessionID) || !portableIDs.has(sessionID)) return
+    const session = context.data.session.get(sessionID)
+    if (!session || session.parentID) return
+    const route = context.ui.router.current()
+    if (route.type !== "session" || route.sessionID !== sessionID) return
+
+    try {
+      const view = await scan()
+      const row = view.rows.find((item) => item.entry.sessionID === sessionID)
+      if (row?.status !== "pull") return
+      if (context.data.session.status(sessionID) === "running") return
+      const password = await passwordFor(sessionID)
+      if (row.entry.locked && !password) return
+
+      await pull(row, password)
+      toast("info", "The conversation was updated from the repository.")
+    } catch (error) {
+      if (errorText(error).toLowerCase().includes("wrong password")) forget(sessionID)
+      warnOnce(`${sessionID}:${errorText(error)}`, errorText(error))
+    }
+  }
+
+  function scheduleViewPull(sessionID: string): void {
+    if (!enabled() || !autoUpdate()) return
+    const timer = viewTimers.get(sessionID)
+    if (timer) clearTimeout(timer)
+
+    const next = setTimeout(() => {
+      viewTimers.delete(sessionID)
+      void autoUpdateOnView(sessionID)
+    }, 400)
+    viewTimers.set(sessionID, next)
   }
 
   function schedule(sessionID: string): void {
@@ -771,6 +1289,16 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     scheduleStop(event.data.sessionID),
   )
 
+  // Opening a pinned conversation is the moment a pull from another PC should
+  // land. The TUI acknowledges a view when the session becomes the route, and
+  // the debounce lets the host finish loading it first.
+  const offSelect = context.data.on("tui.session.select", (event) =>
+    scheduleViewPull(event.data.sessionID),
+  )
+  const offViewed = context.data.on("session.viewed", (event) =>
+    scheduleViewPull(event.data.sessionID),
+  )
+
   // A generated title arrives as a rename after the first turn. Mark it then,
   // without scanning the workspace on every rename.
   const offRenamed = context.data.on("session.renamed", (event) => {
@@ -784,6 +1312,20 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     const title = markPortableTitle(event.data.title)
     if (!title || title === event.data.title) return
     void context.client.session.update({ sessionID, title }).catch(() => {})
+  })
+
+  // Deleting the local conversation by hand also retires its portable origin,
+  // so the row stops offering a merge into something that no longer exists.
+  const offDeleted = context.data.on("session.deleted", (event) => {
+    const deleted = event.data.sessionID
+    const stale = Object.entries(origins)
+      .filter(([, origin]) => origin === deleted)
+      .map(([portableID]) => portableID)
+    if (stale.length === 0) return
+
+    void updateOrigins((draft) => {
+      for (const portableID of stale) delete draft[portableID]
+    })
   })
 
   // Changing Title marker in /tweaks applies at once, including the sessions
@@ -817,6 +1359,34 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     return stop
   })
 
+  // Turning the vault off removes the passwords it stored. In-memory passwords
+  // follow Keep unlocked, which owns their lifetime.
+  const stopVaultEffect = createRoot((stop) => {
+    createEffect(
+      on(
+        vaultOn,
+        (value, previous) => {
+          if (previous === undefined) return
+          if (value) {
+            vaultAvailable = undefined
+            return
+          }
+          const cached = [...vaultCache.keys()]
+          vaultCache.clear()
+          for (const sessionID of cached) forgetVault(sessionID)
+          void scan()
+            .then((view) => {
+              if (vaultOn()) return
+              for (const row of view.rows) forgetVault(row.entry.sessionID)
+            })
+            .catch(() => {})
+        },
+        { defer: true },
+      ),
+    )
+    return stop
+  })
+
   const startupTimer = setTimeout(() => {
     void startupSync().catch((error) => warnOnce("startup", errorText(error)))
   }, 500)
@@ -828,13 +1398,20 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     offSucceeded()
     offFailed()
     offInterrupted()
+    offSelect()
+    offViewed()
     offRenamed()
+    offDeleted()
     stopMarkerEffect()
     stopUnlockEffect()
+    stopVaultEffect()
     unlocked.clear()
+    vaultCache.clear()
     clearTimeout(startupTimer)
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
+    for (const timer of viewTimers.values()) clearTimeout(timer)
+    viewTimers.clear()
     for (const entry of waits) {
       clearTimeout(entry.timer)
       entry.resolve()
@@ -851,8 +1428,13 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     pull,
     keepBoth,
     importEntry,
+    copyOf,
+    hasLocal,
+    keepLocal,
+    makeLocal,
+    password: (row) => passwordFor(row.entry.sessionID),
     isUnlocked,
-    keepsUnlocked,
+    remembersPassword,
     unlock,
     rekey,
     forget,

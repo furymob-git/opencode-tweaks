@@ -284,13 +284,20 @@ started in.
 ### Portable conversations
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current
-conversation: `make portable` exports it to `.opencode/portable/<sessionID>.portable`, while `manage` opens its own
-screen for passwords and syncing. When `Keep unlocked` is on, that screen toggles between `Unlock` and `Lock`; it also
-holds `Save now`, which rewrites the repository file from the local conversation, and `stop syncing`, which removes the
-file and leaves the conversation on this PC, apart from the conversation list. Making a conversation portable first
-offers `Set password` or `Ignore`; a password set there encrypts the file before it is written. The `Pinned` section
-lists the other portable conversations with their state: `synced`, `push`, `update`, `conflict`, `pull`, `locked`, or
-`broken`.
+conversation. `make portable` creates a separate portable copy: a fork of the local conversation in a new tab, pinned
+at the front. The local conversation stays in the session list; the portable copy is the one that follows the
+repository file. The portable tab opens as soon as the copy is written, and the local tab closes. Running `/portable`
+on the local conversation again opens its portable copy instead of making another one.
+
+`manage` opens a screen for passwords and syncing. It holds `Save now`, which rewrites the repository file from the
+portable copy; `Keep a local copy` on a conversation imported from another PC, which forks it into a local
+conversation; `Make local again`, which replaces the local copy with the portable one, deletes the portable copy and
+its tab, and reopens the local tab; and `Delete portable copy`, which deletes the portable copy and its tab after
+writing a recovery file. When no local copy exists, `Make local again` becomes `Delete portable copy`. `Stop syncing`
+removes the file but keeps the conversation on this PC as a local one. When `Keep unlocked` is on, the screen toggles
+between `Unlock` and `Lock`. Making a conversation portable first offers `Set password` or `Ignore`; a password set
+there encrypts the file before it is written. The `Pinned` section lists the other portable conversations with their
+state: `synced`, `push`, `update`, `conflict`, `pull`, `locked`, or `broken`.
 
 Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
 opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
@@ -305,31 +312,37 @@ history stays on this PC and is left out of the file. Turn it off to save the fu
 At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
 reach a file before the last shutdown are exported. When a portable conversation stops, after a finished turn, an
 error, a quota failure, or a manual interrupt, its file is exported again. The file is not overwritten when it changed
-in the meantime; then the row waits for an explicit update instead of overwriting another machine's work. A conflict
-offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local conversation and then takes the
-repository version, so neither side is lost. Replacing the current conversation or a running one is refused, and a
-recovery copy is written before a replacement starts.
+in the meantime; then the row waits for an explicit update instead of overwriting another machine's work. When
+`Auto update` is on, a repository file that is newer than the local portable copy replaces that copy automatically when
+the conversation opens, and at startup when `Startup sync` is on. The local copy is backed up first, and the tab stays
+pinned at the front. Only the `pull` direction is automatic; a real conflict still asks. A conflict offers `Keep local`,
+`Take repository`, and `Keep both`. `Keep both` forks the local conversation and then takes the repository version, so
+neither side is lost. Replacing a running conversation is refused; the current tab is closed and reopened around an
+allowed replacement, and a recovery copy is written before a replacement starts.
 
-`Set password` encrypts a portable file. The password is never written to disk: it derives an AES-256-GCM key through
-scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty` bar with a
-conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. The new password is asked twice in the
-same dialog, and a short or mismatched password is reported inline without closing it. Once a password is entered for a
-conversation, it stays in memory until this OpenCode window closes. `Lock` on the manage screen forgets it immediately,
-even when `Keep unlocked` is on; turning `Keep unlocked` off asks again for each operation. There is no recovery key, so
-a lost password means a lost file; use a long passphrase of at least 12 characters. A locked file shows only as
-`Locked portable` until it is unlocked.
+`Set password` encrypts a portable file. The password is never written to the repository: it derives an AES-256-GCM key
+through scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty`
+bar with a conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. The new password is asked
+twice in the same dialog, and a short or mismatched password is reported inline without closing it. Once a password is
+entered for a conversation, it stays in memory until this OpenCode window closes. With `Remember password` on
+Windows, it is also stored in the Windows Credential Manager, never in the repository, so `Auto export` and
+`Auto update` can run after a restart. `Lock` forgets it in memory and in the vault; turning `Keep unlocked` off
+forgets the in-memory copy, and turning `Remember password` off removes the stored vault entries. On other systems,
+passwords stay in memory only. There is no recovery key, so a lost password means a lost file; use a long passphrase
+of at least 12 characters. A locked file shows only as `Locked portable` until it is unlocked.
 
 The file stores the session transcript, including tool output and file contents. `Since last summary` can reduce it to
 the latest summary and the messages it keeps. Exports replace the workspace and home directories with `<workspace>` and
 `~` by default, so they carry no username or machine-specific location; prompt text stays as written. `Anonymize paths`
 turns this off. Portable exports are never sanitized: hiding titles, text, paths, attachments, and IDs would make the
-file impossible to reopen. Use the native export for a redacted copy. `Startup sync` and `Auto export` control the two
-automatic steps, and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable conversation titles
-with a diamond in tabs and session lists; it is display-only and never reaches the file. `Enabled` removes the command,
-the startup sync, and the automatic export.
+file impossible to reopen. Use the native export for a redacted copy. `Startup sync`, `Auto export`, and `Auto update`
+control the automatic steps, and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable
+conversation titles with a diamond in tabs and session lists; it is display-only and never reaches the file. `Enabled`
+removes the command, the startup sync, the automatic export, and the automatic update.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
-subagent sessions is not replaced automatically.
+subagent sessions is not replaced automatically. Making a conversation portable forks it, so the local copy keeps its
+full history even when `Since last summary` trims the file.
 
 ## Development
 
@@ -362,6 +375,7 @@ src/
     strength.ts     conservative password entropy estimate
     sync.ts         sync decision between the file and the local session
     store.ts        scan, temporary-file writes, and recovery files
+    vault.ts        Windows Credential Manager password storage
   usage/
     messages.ts     message shape and turn selection
     tokens.ts       token sums and formatting
@@ -383,7 +397,7 @@ src/
     spend.ts        spend tweak definition
     spend-dialog.tsx /spend report dialog
     portable.ts     portable tweak definition
-    portable-sync.ts import, export, conflicts, and tab placement
+    portable-sync.ts import, export, local copies, conflicts, and tab placement
     portable-dialog.tsx /portable list and conflict resolution
     portable-title.ts title marker helpers
     password-dialog.tsx masked password prompt

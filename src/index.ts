@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
+import { createPasswordVault } from "./portable/vault"
 import { readQuotas } from "./quota/service"
 import { Portable, Quota } from "./rpc"
 
@@ -8,6 +9,7 @@ export default Plugin.define({
   id: "opencode-tweaks",
   async setup(context) {
     const portable = createPortableStore(context.location.directory)
+    const vault = createPasswordVault()
 
     const quota = await context.rpc.register(Quota, {
       snapshot: async (input, call) => {
@@ -77,6 +79,20 @@ export default Plugin.define({
         const { path } = input as { path: string }
         await portable.cleanup(path)
         return { ok: true }
+      },
+      vaultAvailable: async () => ({ available: vault.available() }),
+      vaultGet: async (input) => {
+        const { sessionID } = input as { sessionID: string }
+        return { password: await vault.get(sessionID) }
+      },
+      vaultSet: async (input) => {
+        const { sessionID, password } = input as { sessionID: string; password: string }
+        return { stored: await vault.set(sessionID, password) }
+      },
+      vaultRemove: async (input) => {
+        const { sessionID } = input as { sessionID: string }
+        await vault.remove(sessionID)
+        return { removed: true }
       },
     })
 
