@@ -303,11 +303,12 @@ By default, `Since last summary` keeps only the latest completed summary and the
 history stays on this PC and is left out of the file. Turn it off to save the full transcript.
 
 At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
-reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
-unless the file changed in the meantime; then the row waits for an explicit update instead of overwriting another
-machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local
-conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
-running one is refused, and a recovery copy is written before a replacement starts.
+reach a file before the last shutdown are exported. When a portable conversation stops, after a finished turn, an
+error, a quota failure, or a manual interrupt, its file is exported again. The file is not overwritten when it changed
+in the meantime; then the row waits for an explicit update instead of overwriting another machine's work. A conflict
+offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local conversation and then takes the
+repository version, so neither side is lost. Replacing the current conversation or a running one is refused, and a
+recovery copy is written before a replacement starts.
 
 `Set password` encrypts a portable file. The password is never written to disk: it derives an AES-256-GCM key through
 scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty` bar with a
@@ -325,7 +326,7 @@ turns this off. Portable exports are never sanitized: hiding titles, text, paths
 file impossible to reopen. Use the native export for a redacted copy. `Startup sync` and `Auto export` control the two
 automatic steps, and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable conversation titles
 with a diamond in tabs and session lists; it is display-only and never reaches the file. `Enabled` removes the command,
-the startup sync, and the idle export.
+the startup sync, and the automatic export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.
