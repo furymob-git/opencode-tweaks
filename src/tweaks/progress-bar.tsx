@@ -26,12 +26,13 @@ import {
   springAtRest,
   springStep,
 } from "../progress/animation"
+import { estimateSummary, readEstimate } from "../progress/estimate"
 import {
   activityLabel,
   COMPLETION_LINGER_MS,
   formatElapsed,
   type ProgressMode,
-  planSummary,
+  planProgress,
   progressVisible,
   readPlan,
   turnStartedAt,
@@ -360,6 +361,7 @@ export function ProgressStrip(props: {
   const setting = (id: string) => props.store.read(progressTweak, progressSetting(id)).value
   const enabled = () => setting("enabled") === true
   const label = () => setting("label") === true
+  const modelEstimate = () => setting("estimate") === true
   const elapsed = () => setting("elapsed") === true
   const animate = () => setting("animate") === true
   const fallback = () => setting("fallback") === true
@@ -376,9 +378,21 @@ export function ProgressStrip(props: {
       boundary: session()?.revert?.messageID,
     }),
   )
+  const estimate = createMemo(() =>
+    modelEstimate()
+      ? readEstimate({
+          messages: messages(),
+          startedAt: startedAt(),
+          boundary: session()?.revert?.messageID,
+        })
+      : undefined,
+  )
   const summary = createMemo(() => {
-    const current = plan()
-    return current ? planSummary(current) : undefined
+    const currentPlan = plan()
+    if (currentPlan) return planProgress(currentPlan)
+    const currentEstimate = estimate()
+    if (currentEstimate) return estimateSummary(currentEstimate)
+    return undefined
   })
 
   const visible = createMemo(() =>
@@ -388,6 +402,7 @@ export function ProgressStrip(props: {
       running: running(),
       armed: props.progress.armed(props.sessionID),
       hasPlan: plan() !== undefined,
+      hasEstimate: estimate() !== undefined,
       fallback: fallback(),
     }),
   )
@@ -504,28 +519,28 @@ export function ProgressStrip(props: {
     return outcome === "failed" || outcome === "interrupted"
   }
   const fraction = () => summary()?.fraction ?? 0
-  const indeterminate = () => plan() === undefined && running()
+  const indeterminate = () => summary() === undefined && running()
   const barActive = () => running() && summary()?.complete !== true && !linger()
   const barComplete = () => summary()?.complete === true && (running() || linger())
   const barStopped = () =>
-    linger() && (failed() || (plan() !== undefined && summary()?.complete !== true))
+    linger() && (failed() || (summary() !== undefined && summary()?.complete !== true))
 
   const heading = () => {
     if (linger()) {
-      if (!plan()) return undefined
+      if (!summary()) return undefined
       return summary()?.complete && !failed() ? "Done" : "Stopped"
     }
-    if (summary()) return summary()?.complete ? "Finishing" : "Plan"
+    if (summary()) {
+      if (summary()?.complete) return "Finishing"
+      return summary()?.source === "estimate" ? "Progress" : "Plan"
+    }
     return "Working"
   }
-  const count = () => {
-    const current = summary()
-    return current ? `${current.completed}/${current.total}` : undefined
-  }
+  const count = () => summary()?.count
   const detail = () => {
     if (!label()) return undefined
     const current = summary()
-    if (current?.complete) return "All tasks complete"
+    if (current?.complete) return current.source === "estimate" ? "Complete" : "All tasks complete"
     if (current?.current) return current.current.content
     if (!plan()) return activityLabel(messages())
     return undefined

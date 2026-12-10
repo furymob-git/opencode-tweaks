@@ -3,6 +3,7 @@ import {
   activityLabel,
   formatElapsed,
   parseTodos,
+  planProgress,
   planSummary,
   progressVisible,
   readPlan,
@@ -152,6 +153,24 @@ describe("planSummary", () => {
     expect(summary.complete).toBe(false)
     expect(summary.fraction).toBe(0)
   })
+
+  it("renders the plan as a progress summary with a task count", () => {
+    expect(
+      planProgress({
+        todos: [
+          { content: "One", status: "completed" },
+          { content: "Two", status: "in_progress" },
+        ],
+        fresh: true,
+      }),
+    ).toEqual({
+      source: "plan",
+      fraction: 0.5,
+      complete: false,
+      count: "1/2",
+      current: { content: "Two", status: "in_progress" },
+    })
+  })
 })
 
 describe("turnStartedAt", () => {
@@ -251,6 +270,13 @@ describe("progressVisible", () => {
     expect(progressVisible({ ...base, mode: "auto" })).toBe(true)
     expect(progressVisible({ ...base, mode: "auto", hasPlan: false })).toBe(false)
     expect(progressVisible({ ...base, mode: "auto", hasPlan: false, fallback: true })).toBe(true)
+  })
+
+  it("follows a model estimate without a plan", () => {
+    expect(progressVisible({ ...base, mode: "auto", hasPlan: false, hasEstimate: true })).toBe(true)
+    expect(progressVisible({ ...base, mode: "auto", hasEstimate: true, running: false })).toBe(
+      false,
+    )
   })
 
   it("never shows while idle or disabled", () => {

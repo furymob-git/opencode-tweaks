@@ -2,14 +2,15 @@ import { defineTweak, type TweakSetting } from "./types"
 
 /**
  * The progress strip reads the plan the agent already writes with `todowrite`.
- * It adds no model tool and no prompt text, so turning it on cannot make a
- * turn more expensive. When no plan exists, it shows the running activity and
- * elapsed time instead of inventing a percentage.
+ * The default paths add no model tool and no prompt text. The optional model
+ * estimate asks the model for a percentage and costs a few tokens per step;
+ * while it is off, turning the strip on cannot make a turn more expensive.
  */
 export const progressTweak = defineTweak({
   id: "progress",
   title: "Progress",
-  description: "Show a live progress bar for long turns without spending prompt tokens.",
+  description:
+    "Show a live progress bar for long turns. Free with a todo plan; the optional model estimate costs a few tokens.",
   section: "Sessions",
   settings: [
     {
@@ -48,6 +49,15 @@ export const progressTweak = defineTweak({
       category: "Display",
       kind: "boolean",
       default: true,
+    },
+    {
+      id: "estimate",
+      title: "Model estimate",
+      description:
+        "Ask the model for its own completion percentage. Adds a few cached tokens per step; the strip falls back to activity when the model has no estimate.",
+      category: "Display",
+      kind: "boolean",
+      default: false,
     },
     {
       id: "elapsed",

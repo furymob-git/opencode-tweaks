@@ -359,6 +359,7 @@ describe("progressTweak", () => {
       mode: "command",
       fallback: false,
       label: true,
+      estimate: false,
       elapsed: true,
       animate: true,
     })

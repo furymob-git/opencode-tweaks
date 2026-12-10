@@ -112,7 +112,7 @@ Resetting a setting drops the local value, so the option or default applies agai
 | Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.           | On      |
 | Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                  | On      |
 | Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
-| Sessions | `progress` | Live plan progress above the prompt, with no prompt tokens added.  | On      |
+| Sessions | `progress` | Live plan progress; free unless `Model estimate` is on.            | On      |
 | Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
 
 ### Quota
@@ -285,19 +285,29 @@ started in.
 
 ### Progress
 
-A live strip above the prompt follows the plan the agent already writes with `todowrite`. It reads the todo list from
-the session messages, so it adds no tool, no prompt text, and no model request: it costs `0` prompt tokens, whether it
-is on or off.
+A live strip above the prompt follows the plan the agent writes with `todowrite`, or a completion estimate the model
+gives when you ask for one. By default it reads the todo list from the session messages, so it adds no tool, no prompt
+text, and no model request: the default path costs `0` prompt tokens.
 
-The plan is OpenCode's own todo tool, enabled with `experimental.todo: true`. Without a plan, the strip shows an
-indeterminate activity line with the running tool or step and the elapsed time. That label comes from messages already
-on screen, never from the model.
+The plan is OpenCode's own todo tool, enabled with `experimental.todo: true`. Without a plan or an estimate, the strip
+shows an indeterminate activity line with the running tool or step and the elapsed time. That label comes from messages
+already on screen, never from the model.
 
 `When to show` defaults to `On /progress`. The strip stays hidden until `/progress` arms the current turn; run it again
 to disarm. The command also works mid-turn, so the bar appears with the turn's real elapsed time instead of starting at
-zero. `Every turn` shows the strip for any running turn that has a plan, without the command. `Activity fallback`
-decides whether `Every turn` also shows the activity line when no plan exists; `/progress` always shows it for the
-armed turn.
+zero. `Every turn` shows the strip for any running turn that has a plan or a model estimate, without the command.
+`Activity fallback` decides whether `Every turn` also shows the activity line when neither exists; `/progress` always
+shows it for the armed turn.
+
+`Model estimate` is off by default and is the only setting that spends prompt tokens. When it is on, the plugin appends
+one fixed instruction to the system prompt, roughly 30 tokens, and the model starts each new step with a line such as
+`%67`. The instruction is static and sits in the provider's cached prefix. Each marker costs a few output tokens and
+stays in the conversation, so later turns read it from cache. The strip follows the last marker of the current turn,
+shows `67%` as the count, and drives the bar to `67` percent. A turn that fails or is interrupted keeps the red stopped
+state. If the model ignores the instruction, the strip falls back to the activity line instead of inventing a
+percentage. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing. Changing the
+setting mid-session invalidates the cached prefix once. Only the session on screen receives the instruction, so
+subagents and background sessions keep their normal prompt.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
@@ -305,8 +315,9 @@ rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels
 cell speed, and a 420 ms wash to the success color at the end. Turning it off snaps the fill, drops the glow, and keeps
 the track static. `Enabled` removes the strip and the command.
 
-The bar counts completed todos, leaves cancelled ones out, and ignores a finished plan from a previous turn. A plan
-written during the current turn is always used, even when the agent writes it at the end.
+A plan takes priority over an estimate. The bar counts completed todos, leaves cancelled ones out, and ignores a
+finished plan from a previous turn. A plan written during the current turn is always used, even when the agent writes it
+at the end. An estimate of `100%` fills and completes the bar the same way a finished plan does.
 
 The `Info` tab of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed turns,
 tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the number of
@@ -389,7 +400,7 @@ plugin (see Install) and let the config watcher reload it. If a change is not pi
 
 ```text
 src/
-  index.ts          server entry: quota and portable RPC registration
+  index.ts          server entry: RPC registration and the prompt hook
   rpc.ts            typed RPC contract
   quota/
     service.ts      credential lookup and quota fetch
@@ -409,6 +420,8 @@ src/
     vault.ts        Windows Credential Manager password storage
   progress/
     plan.ts         todowrite plan selection and display text
+    estimate.ts     model percentage parsing and turn selection
+    feedback.ts     cached progress instruction and its session gate
     animation.ts    update-rail spring, glow, and fill geometry
     stats.ts        local progress counters
   info/

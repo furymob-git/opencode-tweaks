@@ -6,6 +6,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { InfoPanel } from "./info-panel"
 import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./menu-model"
 import type { PortableController } from "./portable-sync"
+import { progressTweak } from "./progress"
 import type { ProgressController } from "./progress-sync"
 import { tweaks } from "./registry"
 import type { SettingsStore } from "./settings"
@@ -112,7 +113,14 @@ function TweaksDialog(props: DialogProps) {
   async function cycleSetting(tweak: Tweak, setting: TweakSetting, direction: 1 | -1) {
     const current = props.store.read(tweak, setting).value
     const next = nextValue(setting, current, direction)
-    if (next !== undefined) await props.store.set(tweak, setting, next)
+    if (next === undefined) return
+    await props.store.set(tweak, setting, next)
+    if (tweak.id === progressTweak.id) void props.services.progress.configure()
+  }
+
+  async function resetSetting(tweak: Tweak, setting: TweakSetting) {
+    await props.store.reset(tweak, setting)
+    if (tweak.id === progressTweak.id) void props.services.progress.configure()
   }
 
   async function run(action: () => void | Promise<void>) {
@@ -183,7 +191,7 @@ function TweaksDialog(props: DialogProps) {
       footer: () => displayValue(setting, props.store.read(tweak, setting).value),
       activate: () => cycleSetting(tweak, setting, 1),
       cycle: (direction) => cycleSetting(tweak, setting, direction),
-      reset: () => props.store.reset(tweak, setting),
+      reset: () => resetSetting(tweak, setting),
       cycleable: true,
     }))
   }

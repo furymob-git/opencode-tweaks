@@ -9,7 +9,8 @@ opencode-tweaks collects small, opt-in additions to OpenCode. A change belongs h
 - it feels native in the terminal and does not fight the existing interface
 - OpenCode's own configuration cannot already do the same thing
 
-Changes that patch installed packages, fork OpenCode, or inject text into prompts are out of scope.
+Changes that patch installed packages, fork OpenCode, or inject text into prompts outside OpenCode's public session
+hooks are out of scope. A prompt change must be opt-in, static, and documented.
 
 ## Branches
 

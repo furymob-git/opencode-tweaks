@@ -83,6 +83,36 @@ export const Quota = Rpc.define({
   events: {},
 } as const)
 
+/**
+ * The model estimate switch. The TUI owns the setting; the server only needs
+ * to know whether to append the fixed progress instruction to a request.
+ */
+export const Progress = Rpc.define({
+  id: "opencode-tweaks.progress",
+  methods: {
+    configure: {
+      input: {
+        type: "object",
+        properties: {
+          estimate: { type: "boolean" },
+          sessionID: { type: "string" },
+        },
+        required: ["estimate"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      } as const,
+    },
+  },
+  events: {},
+} as const)
+
 const portableEntrySchema = {
   type: "object",
   properties: {
