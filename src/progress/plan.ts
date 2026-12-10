@@ -22,8 +22,26 @@ export interface PlanOptions {
 
 export type ProgressMode = "command" | "auto"
 
-/** How long the bar stays after a turn ends, so a completion is visible. */
-export const COMPLETION_LINGER_MS = 1200
+/** How long the finished bar stays by default, so a completion is visible. */
+export const DEFAULT_COMPLETION_LINGER_MS = 2500
+
+/** A hold after a turn ends: a delay in milliseconds, or until the next turn. */
+export type CompletionLinger = number | "never"
+
+/**
+ * The configured hold after a completed turn. `never` keeps the finished bar
+ * until the next turn starts; an unknown value falls back to the default.
+ */
+export function completionLinger(value: unknown): CompletionLinger {
+  if (value === "never") return "never"
+
+  const milliseconds =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN
+
+  return Number.isFinite(milliseconds) && milliseconds >= 0
+    ? milliseconds
+    : DEFAULT_COMPLETION_LINGER_MS
+}
 
 export interface PlanSummary {
   readonly total: number

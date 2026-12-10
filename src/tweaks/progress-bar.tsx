@@ -29,7 +29,7 @@ import {
 import { estimateSummary, readEstimate } from "../progress/estimate"
 import {
   activityLabel,
-  COMPLETION_LINGER_MS,
+  completionLinger,
   formatElapsed,
   type ProgressMode,
   planProgress,
@@ -445,9 +445,9 @@ export function ProgressStrip(props: {
 
   const shown = () => enabled() && (visible() || linger())
 
-  // The strip stays briefly after the turn ends, then disappears. The
-  // controller keeps the arm for the same delay and clears it when this linger
-  // ends, so a new turn starts clean without cutting the completion short.
+  // The strip holds after the turn ends according to the setting, then
+  // disappears. A `never` hold stays until the next turn starts; this effect
+  // clears it there, and the fresh turn decides whether the strip belongs.
   createEffect(() => {
     const runningNow = running()
     const visibleNow = visible()
@@ -481,11 +481,16 @@ export function ProgressStrip(props: {
     if (!current) return
 
     setLinger(true)
-    if (lingerTimer) clearTimeout(lingerTimer)
+    if (lingerTimer) {
+      clearTimeout(lingerTimer)
+      lingerTimer = undefined
+    }
+    const hold = completionLinger(setting("linger"))
+    if (hold === "never") return
     lingerTimer = setTimeout(() => {
       lingerTimer = undefined
       setLinger(false)
-    }, COMPLETION_LINGER_MS)
+    }, hold)
   })
 
   // One shown/plan count per visible turn and per new plan, never per frame.
