@@ -98,12 +98,16 @@ function buildOptions(
   }
 
   for (const row of scan.rows) {
+    const unlocked = portable.isUnlocked(row.entry.sessionID)
+    // A cached password means this TUI can show the real title even though the
+    // scan could not decrypt the file. Locked files still hide it.
+    const local = unlocked ? context.data.session.get(row.entry.sessionID) : undefined
     options.push({
-      title: row.entry.title,
+      title: local?.title?.trim() || row.entry.title,
       value: `entry:${row.entry.sessionID}`,
       category: "Pinned",
-      footer: footerFor(row, portable.isUnlocked(row.entry.sessionID)),
-      description: descriptionFor(row, current, portable.isUnlocked(row.entry.sessionID)),
+      footer: footerFor(row, unlocked),
+      description: descriptionFor(row, current, unlocked),
     })
   }
 
@@ -237,8 +241,32 @@ async function activate(
       return "continue"
     }
 
-    const result = await portable.make(id)
-    toast(context, "success", result.warning ?? "This conversation is now portable.")
+    const protect = await context.ui.dialog.confirm({
+      title: "Set a portable password?",
+      message:
+        "This conversation will be stored as a portable file. Set a password now, or ignore to keep the file readable by anyone with repository access.",
+      label: { confirm: "Set password", cancel: "Ignore" },
+    })
+    if (protect === undefined) return "continue"
+
+    let password: string | undefined
+    if (protect) {
+      password = await askNewPassword(context)
+      if (!password) {
+        toast(context, "info", "No file was written. Run /portable again to retry.")
+        return "continue"
+      }
+    }
+
+    const result = await portable.make(id, password)
+    toast(
+      context,
+      "success",
+      result.warning ??
+        (password
+          ? "This conversation is portable and encrypted."
+          : "This conversation is portable."),
+    )
     return "continue"
   }
 

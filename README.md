@@ -285,8 +285,9 @@ started in.
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
 conversation: `make portable` exports it to `.opencode/portable/<sessionID>.portable`, and `stop syncing` removes the
-file and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
-`synced`, `push`, `update`, `conflict`, `pull`, `locked`, or `broken`.
+file and leaves the conversation on this PC. Making a conversation portable first offers `Set password` or `Ignore`; a
+password set there encrypts the file before it is written. The `Pinned` section lists every portable conversation with
+its state: `synced`, `push`, `update`, `conflict`, `pull`, `locked`, or `broken`.
 
 Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
 opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
