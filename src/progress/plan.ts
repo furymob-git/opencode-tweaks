@@ -33,12 +33,23 @@ export interface PlanSummary {
   readonly complete: boolean
 }
 
+/** What the strip renders, whichever source produced it. */
+export interface ProgressSummary {
+  readonly source: "plan" | "estimate"
+  readonly fraction: number
+  readonly complete: boolean
+  readonly count: string
+  readonly current?: Todo
+}
+
 export interface VisibilityInput {
   readonly enabled: boolean
   readonly mode: ProgressMode
   readonly running: boolean
   readonly armed: boolean
   readonly hasPlan: boolean
+  /** The current turn already reported a model estimate. */
+  readonly hasEstimate?: boolean
   readonly fallback: boolean
 }
 
@@ -196,6 +207,18 @@ export function planSummary(plan: Plan): PlanSummary {
   }
 }
 
+/** The plan summary in the shape the strip renders, with its `3/5` count. */
+export function planProgress(plan: Plan): ProgressSummary {
+  const summary = planSummary(plan)
+  return {
+    source: "plan",
+    fraction: summary.fraction,
+    complete: summary.complete,
+    count: `${summary.completed}/${summary.total}`,
+    current: summary.current,
+  }
+}
+
 /**
  * The start of the running execution. The server records it as soon as the
  * turn starts, so arming the bar late still reports the real elapsed time.
@@ -288,13 +311,13 @@ export function formatElapsed(milliseconds: number): string {
 
 /**
  * Whether the strip belongs on screen this frame. The command arms one turn;
- * auto mode follows any turn that has a plan, or any turn when fallback is
- * enabled. An armed turn always shows, so `/progress` can force the activity
- * bar when the model never wrote a plan.
+ * auto mode follows any turn that has a plan or a model estimate, or any turn
+ * when fallback is enabled. An armed turn always shows, so `/progress` can
+ * force the activity bar when the model never wrote a plan.
  */
 export function progressVisible(input: VisibilityInput): boolean {
   if (!input.enabled || !input.running) return false
   if (input.armed) return true
   if (input.mode !== "auto") return false
-  return input.hasPlan || input.fallback
+  return input.hasPlan || input.hasEstimate === true || input.fallback
 }

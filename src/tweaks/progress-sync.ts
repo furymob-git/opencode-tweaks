@@ -10,6 +10,7 @@ import {
   recordPlan,
   recordShown,
 } from "../progress/stats"
+import { Progress } from "../rpc"
 import { progressSetting, progressTweak } from "./progress"
 import type { SettingsStore } from "./settings"
 
@@ -18,6 +19,8 @@ export interface ProgressController {
   armed(sessionID: string): boolean
   /** Toggle the per-turn arm for the session on screen. */
   toggle(): void
+  /** Tell the server whether it may ask the model for an estimate. */
+  configure(): Promise<void>
   /** Local counters for the workspace this TUI is open in. */
   stats(): ProjectProgressStats
   noteShown(): void
@@ -53,6 +56,39 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
 
   const setting = (id: string) => store.read(progressTweak, progressSetting(id)).value
   const enabled = () => setting("enabled") === true
+  const estimate = () => setting("estimate") === true
+
+  // The estimate instruction is scoped to the session on screen. Subagents
+  // and background sessions must not spend tokens on a strip they do not own.
+  const activeSession = (): string | undefined => {
+    try {
+      const route = context.ui.router.current()
+      return route.type === "session" ? route.sessionID : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  // Calls are serialized so a slow `false` cannot land after a newer `true`.
+  let configuring: Promise<void> = Promise.resolve()
+
+  function configure(): Promise<void> {
+    const sessionID = activeSession()
+    const next = enabled() && estimate() && sessionID !== undefined
+    configuring = configuring.then(async () => {
+      try {
+        await context.client
+          .rpc(Progress)
+          .configure(
+            { estimate: next, sessionID: next ? sessionID : undefined },
+            { location: { directory } },
+          )
+      } catch {
+        // A plugin reload drops the RPC; the next turn start retries it.
+      }
+    })
+    return configuring
+  }
 
   function record(mutate: (draft: ProgressStats) => void): void {
     void updateStats((draft) => mutate(draft)).catch(() => {})
@@ -128,6 +164,7 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
   // no pending timer and survives into the turn it was made for.
   const offStarted = context.data.on("session.execution.started", (event) => {
     if (timers.has(event.data.sessionID)) disarm(event.data.sessionID)
+    void configure()
   })
   const offSucceeded = context.data.on("session.execution.succeeded", (event) => {
     scheduleDisarm(event.data.sessionID)
@@ -145,9 +182,12 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
     disarm(event.data.sessionID)
   })
 
+  void configure()
+
   return {
     armed: (sessionID) => armedState.sessions[sessionID] === true,
     toggle,
+    configure,
     stats: () => projectStats(stats, directory),
     noteShown: () => record((draft) => recordShown(draft, directory, Date.now())),
     notePlan: () => record((draft) => recordPlan(draft, directory, Date.now())),
