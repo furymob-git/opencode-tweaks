@@ -11,6 +11,8 @@ import type { SettingsStore } from "./settings"
 
 export interface PortableRow {
   readonly entry: PortableEntry
+  /** Workspace root that holds the .opencode/portable file. */
+  readonly directory: string
   readonly localUpdatedAt?: number
   readonly status: SyncDecision | "invalid"
 }
@@ -260,10 +262,13 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
 
     const rows = entries.map<PortableRow>((entry) => {
-      if (entry.status === "invalid") return { entry, status: "invalid" }
+      if (entry.status === "invalid") {
+        return { entry, directory: result.directory, status: "invalid" }
+      }
       const local = context.data.session.get(entry.sessionID)
       return {
         entry,
+        directory: result.directory,
         localUpdatedAt: local?.time.updated,
         status: decideSync({
           state: syncState[entry.sessionID],
@@ -293,8 +298,14 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     return { ...data, info: { ...data.info, title } }
   }
 
-  async function importSession(data: PortableTransfer): Promise<string> {
-    const location = await context.client.location.get()
+  async function importSession(
+    data: PortableTransfer,
+    directory = workspaceLocation().directory,
+  ): Promise<string> {
+    // The portable file belongs to the workspace that holds it. Asking the
+    // server for its default location can resolve to the process home
+    // directory, which would reopen the conversation under `~`.
+    const location = await context.client.location.get({ location: { directory } })
     const input = {
       info: {
         ...data.info,
@@ -308,7 +319,14 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     const imported = await context.client.experimental.session.import(
       input as unknown as ImportInput,
     )
+    // The import creates the transcript in one call, so the message store has
+    // not received the usual per-message events yet. Drop any stale cache and
+    // load it before opening the tab, or the conversation renders empty until
+    // OpenCode restarts.
+    context.data.session.invalidate(imported.id)
+    context.data.session.message.invalidate(imported.id)
     await context.data.session.sync(imported.id)
+    await context.data.session.message.sync(imported.id).catch(() => {})
     portableIDs.add(imported.id)
     await applyTitle(imported.id)
     return imported.id
@@ -441,7 +459,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       if (file.locked) throw new Error("This portable file is locked. Enter its password first")
       if (!file.data) throw new Error(file.error ?? "The portable file could not be read")
 
-      const imported = await importSession(file.data)
+      const imported = await importSession(file.data, row.directory)
       await updateSyncState((draft) => {
         draft[imported] = nextState(row.entry.updatedAt, row.entry.updatedAt)
       })
@@ -501,10 +519,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
 
       try {
         await context.client.session.remove({ sessionID: id })
-        await importSession(file.data)
+        await importSession(file.data, row.directory)
       } catch (error) {
         try {
-          await importSession(local)
+          await importSession(local, row.directory)
         } catch {
           throw new Error(
             `The repository version could not be imported and the local copy could not be restored. Recovery file: ${recovery.path}. ${errorText(error)}`,
@@ -697,21 +715,14 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       const row = view.rows.find((item) => item.entry.sessionID === sessionID)
       if (!row || row.status === "invalid") return
       const password = cachedPassword(sessionID)
-      if (row.entry.locked && !password) return
-
-      if (row.status === "in-sync") {
-        if (!syncState[sessionID]) {
-          await updateSyncState((draft) => {
-            draft[sessionID] = nextState(
-              row.entry.updatedAt,
-              row.localUpdatedAt ?? row.entry.updatedAt,
-            )
-          })
-        }
+      if (row.entry.locked && !password) {
+        warnOnce(sessionID, "Unlock this portable file so Auto export can save it")
         return
       }
 
-      if (row.status === "push") {
+      // A stop can arrive before the session cache advances its update time.
+      // Export anyway when both sides agree, so the latest transcript is saved.
+      if (row.status === "in-sync" || row.status === "push") {
         if (busy.has(sessionID)) return
         await push(row, false, password)
         return
@@ -737,10 +748,28 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     timers.set(sessionID, next)
   }
 
-  const off = context.data.on("session.idle", (event) => {
+  function scheduleStop(sessionID: string): void {
     if (!enabled() || !auto()) return
-    schedule(event.data.sessionID)
+    schedule(sessionID)
+  }
+
+  // Save whenever a turn stops, not only on a clean idle. Errors, quota,
+  // retries, and a manual interrupt all emit one of these events; the timer
+  // coalesces the burst into one export.
+  const offIdle = context.data.on("session.idle", (event) => scheduleStop(event.data.sessionID))
+  const offStatus = context.data.on("session.status", (event) => {
+    if (event.data.status.type !== "idle") return
+    scheduleStop(event.data.sessionID)
   })
+  const offSucceeded = context.data.on("session.execution.succeeded", (event) =>
+    scheduleStop(event.data.sessionID),
+  )
+  const offFailed = context.data.on("session.execution.failed", (event) =>
+    scheduleStop(event.data.sessionID),
+  )
+  const offInterrupted = context.data.on("session.execution.interrupted", (event) =>
+    scheduleStop(event.data.sessionID),
+  )
 
   // A generated title arrives as a rename after the first turn. Mark it then,
   // without scanning the workspace on every rename.
@@ -794,7 +823,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
 
   function dispose(): void {
     disposed = true
-    off()
+    offIdle()
+    offStatus()
+    offSucceeded()
+    offFailed()
+    offInterrupted()
     offRenamed()
     stopMarkerEffect()
     stopUnlockEffect()
