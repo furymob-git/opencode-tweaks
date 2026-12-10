@@ -35,9 +35,10 @@ function messageCreated(message: Record<string, unknown>): number | undefined {
 const HIDDEN_LINK = /^\[\u200B\]\(\u200B\s*(?:"(\d{1,3})"|'(\d{1,3})'|\((\d{1,3})\))\)$/
 
 /**
- * The percentage in the hidden link that prefixes a visible reply. The link
- * needs a non-empty answer after its line, so a link-only message never drives
- * the strip. A partial first line is ignored while streaming.
+ * The percentage in the hidden link that prefixes a visible reply or a
+ * reasoning step. The link needs a non-empty body after its line, so a
+ * link-only visible message never drives the strip. A partial first line is
+ * ignored while streaming.
  */
 export function parseEstimate(text: string): number | undefined {
   const start = text.trimStart()
@@ -58,10 +59,11 @@ export function parseEstimate(text: string): number | undefined {
 }
 
 /**
- * The last hidden link written in the current turn's visible replies, before
- * the revert boundary. Reasoning is ignored so a quoted example cannot fake an
- * estimate. A marker from an earlier turn is ignored so a finished bar cannot
- * bleed into the next turn.
+ * The last hidden link written in the current turn, before the revert
+ * boundary. Reasoning steps carry markers too, so a long tool run updates the
+ * strip between replies; reasoning is hidden, so those markers stay invisible.
+ * A quoted example further down a part never counts, and a marker from an
+ * earlier turn is ignored so a finished bar cannot bleed into the next turn.
  */
 export function readEstimate(options: EstimateOptions): Estimate | undefined {
   let end = options.messages.length
@@ -87,9 +89,9 @@ export function readEstimate(options: EstimateOptions): Estimate | undefined {
 
     for (const part of content) {
       const item = record(part)
-      // The hidden link prefixes the visible answer. Reasoning, quotes and
-      // examples elsewhere never count.
-      if (item?.type !== "text") continue
+      // The hidden link prefixes the visible answer or the reasoning step.
+      // Quotes and examples elsewhere never count.
+      if (item?.type !== "text" && item?.type !== "reasoning") continue
 
       const text = stringValue(item.text)
       if (text === undefined) continue

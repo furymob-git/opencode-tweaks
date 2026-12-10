@@ -64,7 +64,7 @@ describe("readEstimate", () => {
   it("keeps the last estimate of the current turn", () => {
     const messages = [
       assistant("old", hidden(10, "start"), 500),
-      assistant("a", hidden(40, "step one"), 1_000),
+      assistant("a", hidden(40, "step one"), 1_000, {}, "reasoning"),
       assistant("b", hidden(67, "step two"), 1_100),
     ]
 
@@ -85,9 +85,15 @@ describe("readEstimate", () => {
     expect(readEstimate({ messages, startedAt: 900, boundary: "b" })).toBeUndefined()
   })
 
-  it("ignores a hidden link in reasoning or a visible percentage in a reply", () => {
+  it("reads a hidden link at the start of a reasoning step", () => {
+    const messages = [assistant("a", hidden(42), 1_000, {}, "reasoning")]
+
+    expect(readEstimate({ messages, startedAt: 1_000 })?.percent).toBe(42)
+  })
+
+  it("ignores a marker that is not at the start of a part", () => {
     const messages = [
-      assistant("a", hidden(42), 1_000, {}, "reasoning"),
+      assistant("a", `Thinking first.\n${hidden(42)}`, 1_000, {}, "reasoning"),
       assistant("b", "%42\nWorking", 1_050),
     ]
 
