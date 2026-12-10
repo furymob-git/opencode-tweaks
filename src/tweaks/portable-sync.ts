@@ -1,6 +1,7 @@
 import type { Context } from "@opencode/plugin/tui/context"
 import { createEffect, createRoot, on } from "solid-js"
 import type { PortableEntry, PortableTransfer } from "../portable/format"
+import { trimToLastSummary } from "../portable/history"
 import { decideSync, nextState, type SyncDecision, type SyncState } from "../portable/sync"
 import { errorText } from "../quota/format"
 import { Portable } from "../rpc"
@@ -93,6 +94,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const auto = () => setting("auto") === true
   const sanitize = () => setting("sanitize") === true
   const anonymize = () => setting("anonymize") === true
+  const sinceSummary = () => setting("sinceSummary") === true
   const keepUnlocked = () => setting("keepUnlocked") === true
   const markerOn = () => setting("marker") === true
   const tabsSetting = () => setting("tabs") === true
@@ -270,10 +272,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   }
 
   async function exportSession(sessionID: string): Promise<PortableTransfer> {
-    const data = (await context.client.experimental.session.export({
+    const exported = (await context.client.experimental.session.export({
       sessionID,
       sanitize: sanitize(),
     })) as unknown as PortableTransfer
+    const data = sinceSummary() ? trimToLastSummary(exported) : exported
 
     // The marker belongs to this PC's display setting, never to the shared
     // file. Two machines can then differ without rewriting each other's titles.

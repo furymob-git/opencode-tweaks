@@ -296,6 +296,8 @@ commit and push.
 
 The `.portable` file is a compact binary container: the transcript is Brotli-compressed, which turns a long conversation
 into a few megabytes. Version 1 `.json` files are still readable, and a normal export rewrites them in the new format.
+By default, `Since last summary` keeps only the latest completed summary and the messages it keeps verbatim; older
+history stays on this PC and is left out of the file. Turn it off to save the full transcript.
 
 At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
 reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
