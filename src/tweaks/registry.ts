@@ -2,6 +2,7 @@ import { costTweak } from "./cost"
 import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
 import { portableTweak } from "./portable"
+import { progressTweak } from "./progress"
 import { quotaTweak } from "./quota"
 import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
@@ -18,6 +19,7 @@ export const tweaks: readonly Tweak[] = [
   tokensTweak,
   costTweak,
   modelTweak,
+  progressTweak,
   portableTweak,
 ]
 

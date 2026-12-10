@@ -11,9 +11,9 @@ optional, and the defaults stay exactly where they are.
 
 ## Status
 
-Early development. The `/tweaks` menu, the OpenCode Go quota sidebar, the `/quota` history report, `/spend`, and
-portable conversations are in place. Both the tweak list and the configuration format may change before the first
-stable release.
+Early development. The `/tweaks` menu with its `Info` section, the OpenCode Go quota sidebar, the `/quota` history report,
+`/spend`, the `/progress` strip, and portable conversations are in place. Both the tweak list and the configuration
+format may change before the first stable release.
 
 ## Principles
 
@@ -60,14 +60,16 @@ resolve from the config file that contains the entry and must point at a directo
 
 ## Settings
 
-Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits in the title
-row, rows run edge to edge with a selection bar, the selected row's description sits below the list, and the value on
-the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles,
-categories, and descriptions.
+Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits on top, and rows
+run edge to edge with a selection bar. The selected row's description sits below the list, and the value on the right
+shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles, categories,
+and descriptions.
 
-The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings cycle
-through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting. `esc` goes back to the
-tweak list from a tweak, and closes the menu from the list.
+The menu opens on the tweak list. Selecting a tweak shows its settings; boolean settings toggle in place, other settings
+cycle through their values with `enter` or `←`/`→`. The list ends with an `Info` section for read-only local statistics:
+`Project`, `Progress`, `Portable`, `Tweaks`, and `Prompt cost`. Selecting one opens that group's values. `ctrl+r` resets
+the selected setting, or rescans portable files from the `Portable` group. `esc` goes back to the list from a tweak or
+an info group, and closes the menu from the list.
 
 The command also appears in the palette under `Tweaks`. Its id is `opencode-tweaks.tweaks` if you want to bind a key in
 `cli.json`.
@@ -101,7 +103,8 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 ## Tweaks
 
-`/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`.
+`/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`. An `Info` section follows them with
+read-only local statistics.
 
 | Section  | Tweak      | What it does                                                       | Default |
 | -------- | ---------- | ------------------------------------------------------------------ | ------- |
@@ -111,6 +114,7 @@ Resetting a setting drops the local value, so the option or default applies agai
 | Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.           | On      |
 | Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                  | On      |
 | Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
+| Sessions | `progress` | Live plan progress; free unless `Model estimate` is on.            | On      |
 | Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
 
 ### Quota
@@ -281,6 +285,68 @@ it. A model without a schedule shows nothing. The marker stays visible when the 
 `×1`, so the header stays empty at the base price. The badge on the turn cost still records the window each round
 started in.
 
+### Progress
+
+A live strip above the prompt follows the plan the agent writes with `todowrite`, or a completion estimate the model
+gives when you ask for one. By default it reads the todo list from the session messages, so it adds no tool, no prompt
+text, and no model request: the default path costs `0` prompt tokens.
+
+The plan is OpenCode's own todo tool, enabled with `experimental.todo: true`. Without a plan or an estimate, the strip
+shows an indeterminate activity line with the running tool or step and the elapsed time. That label comes from messages
+already on screen, never from the model.
+
+`When to show` defaults to `On /progress`. The strip stays hidden until `/progress` arms the current turn; run it again
+to disarm. The command also works mid-turn, so the bar appears with the turn's real elapsed time instead of starting at
+zero; the estimate instruction follows on the next model request of that turn. `Every turn` shows the strip for any
+running turn that has a plan or a model estimate, without the command.
+`Activity fallback` decides whether `Every turn` also shows the activity line when neither exists; `/progress` always
+shows it for the armed turn.
+
+`Model estimate` is off by default and is the only setting that spends prompt tokens. When it is on, the plugin appends
+one short fixed instruction to the system prompt, roughly 50 tokens, and the model prefixes each visible reply with a
+hidden zero-width link whose label and target are both U+200B and whose title is the percentage, such as
+`[U+200B](U+200B "67")`. The link renders as nothing and the answer follows on the next line, so the conversation stays
+clean and no extra request is made. The instruction is only sent while the strip can use it: an armed turn in
+`On /progress`, or any turn in `Every turn`. It is static, so it does not change between requests; each link costs a
+few output tokens. The strip follows the last link of the current turn, shows `67%` as the count, and drives the
+bar to `67` percent while the turn runs. A successful turn fills the bar and shows `Done` without asking the model for a
+final `100`; the instruction caps the link at `99`. A turn that fails or is interrupted keeps the red stopped state. The
+parser only accepts the exact hidden link at the start of a reply, with text after it on the same line or the next, so a
+visible percentage, a quoted example, or a link-only message never fakes an estimate; the strip falls back to the
+activity line instead. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing.
+Changing the estimate or update mode mid-session invalidates the cached prefix once. Only the session on screen receives
+the instruction, so subagents and background sessions keep their normal prompt.
+
+`Estimate updates` defaults to `Replies only`. `Before tools` asks the model to write one short visible status line
+before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The status line may
+be only the link; when a tool call follows it in the same message, the strip still counts it. The parser reads the marker
+from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
+percentage moving between replies. The instruction itself is about 25 tokens longer; each status line adds a few output
+tokens and one short line per tool call, and on a tool-heavy turn those lines add up and stay in the conversation as
+context. `Replies only` adds no chatter.
+
+`Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
+asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
+rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels along the filled part at the footer's
+cell speed, and a 420 ms wash to the success color at the end. The strip widens that glow by four cells, two on each
+side, so the sweep reads at a glance. Turning it off snaps the fill, drops the glow, and keeps the track static. The bar
+takes the active agent's configured six-digit `color`; without one, it uses the same categorical palette as the agent
+label and prompt border, so the strip changes hue with the agent instead of approximating it. When the turn ends, the
+completed or stopped state stays for 2.5 seconds by default and then the strip disappears. `Keep after completion`
+changes that hold to 1.5 seconds, 5 seconds, or `Never`; `Never` keeps the finished bar until the next turn starts, and
+that turn hides it again unless `/progress` is armed or `Every turn` would show it. `Enabled` removes the strip and the
+command.
+
+A plan written during the current turn takes priority over an estimate. An older plan that still has open work follows the
+estimate, so a fresh percentage is not hidden by a stale list. The bar counts completed todos, leaves cancelled ones
+out, and ignores a finished plan from a previous turn. A plan written during the current turn is always used, even when
+the agent writes it at the end. An estimate does not need to reach `100%`: a successful turn end fills and completes
+the bar.
+
+The `Info` section of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed
+turns, tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the
+number of enabled tweaks. It is read-only and nothing leaves the machine.
+
 ### Portable conversations
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current
@@ -358,7 +424,7 @@ plugin (see Install) and let the config watcher reload it. If a change is not pi
 
 ```text
 src/
-  index.ts          server entry: quota and portable RPC registration
+  index.ts          server entry: RPC registration and the prompt hook
   rpc.ts            typed RPC contract
   quota/
     service.ts      credential lookup and quota fetch
@@ -376,6 +442,14 @@ src/
     sync.ts         sync decision between the file and the local session
     store.ts        scan, temporary-file writes, and recovery files
     vault.ts        Windows Credential Manager password storage
+  progress/
+    plan.ts         todowrite plan selection and display text
+    estimate.ts     model percentage parsing and turn selection
+    feedback.ts     cached progress instruction and its session gate
+    animation.ts    update-rail spring, glow, and fill geometry
+    stats.ts        local progress counters
+  info/
+    summary.ts      project and portable totals
   usage/
     messages.ts     message shape and turn selection
     tokens.ts       token sums and formatting
@@ -396,6 +470,11 @@ src/
     limits.ts       daily budget check definition
     spend.ts        spend tweak definition
     spend-dialog.tsx /spend report dialog
+    progress.ts     progress tweak definition
+    progress-sync.ts per-turn arm and local counters
+    progress-bar.tsx custom progress renderable and strip
+    info-panel.tsx  read-only Info section rows
+    info-sections.ts Info categories shown in /tweaks
     portable.ts     portable tweak definition
     portable-sync.ts import, export, local copies, conflicts, and tab placement
     portable-dialog.tsx /portable list and conflict resolution

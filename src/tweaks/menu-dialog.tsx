@@ -2,8 +2,13 @@ import { usePlugin } from "@opencode/plugin/tui"
 import type { Context } from "@opencode/plugin/tui/context"
 import { CliRenderEvents, type ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { InfoPanel } from "./info-panel"
+import { type InfoSection, infoSections } from "./info-sections"
 import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./menu-model"
+import type { PortableController } from "./portable-sync"
+import { progressTweak } from "./progress"
+import type { ProgressController } from "./progress-sync"
 import { tweaks } from "./registry"
 import type { SettingsStore } from "./settings"
 import { displayValue, nextValue, type Tweak, type TweakSetting } from "./types"
@@ -26,7 +31,15 @@ interface Row extends MenuRow {
   readonly cycleable?: boolean
 }
 
-type View = { readonly kind: "tweaks" } | { readonly kind: "tweak"; readonly tweak: Tweak }
+type View =
+  | { readonly kind: "tweaks" }
+  | { readonly kind: "tweak"; readonly tweak: Tweak }
+  | { readonly kind: "info"; readonly section: InfoSection }
+
+export interface TweaksServices {
+  readonly portable: PortableController
+  readonly progress: ProgressController
+}
 
 type DisplayRow =
   | { readonly kind: "category"; readonly title: string }
@@ -35,11 +48,13 @@ type DisplayRow =
 interface DialogProps {
   readonly context: Context
   readonly store: SettingsStore
+  readonly services: TweaksServices
   readonly close: () => void
 }
 
 const tweakRowID = (tweak: Tweak) => `tweak:${tweak.id}`
 const settingRowID = (tweak: Tweak, setting: TweakSetting) => `setting:${tweak.id}.${setting.id}`
+const infoRowID = (section: InfoSection) => `info:${section.id}`
 
 /**
  * Opens the tweak list in one dialog that never closes while values change.
@@ -47,7 +62,11 @@ const settingRowID = (tweak: Tweak, setting: TweakSetting) => `setting:${tweak.i
  * edge-to-edge rows with a selection bar, the selected row's description below
  * the list, and values that show their own `←/→` and `enter` hints.
  */
-export async function openTweaksMenu(context: Context, store: SettingsStore): Promise<void> {
+export async function openTweaksMenu(
+  context: Context,
+  store: SettingsStore,
+  services: TweaksServices,
+): Promise<void> {
   await new Promise<void>((resolve) => {
     let settled = false
     const settle = () => {
@@ -58,7 +77,12 @@ export async function openTweaksMenu(context: Context, store: SettingsStore): Pr
 
     context.ui.dialog.show(
       () => (
-        <TweaksDialog context={context} store={store} close={() => context.ui.dialog.clear()} />
+        <TweaksDialog
+          context={context}
+          store={store}
+          services={services}
+          close={() => context.ui.dialog.clear()}
+        />
       ),
       settle,
     )
@@ -68,6 +92,7 @@ export async function openTweaksMenu(context: Context, store: SettingsStore): Pr
 function TweaksDialog(props: DialogProps) {
   const theme = () => props.context.theme.surface("dialog")
   const dimensions = useTerminalDimensions()
+  const [infoRefresh, setInfoRefresh] = createSignal(0)
   const [view, setView] = createSignal<View>({ kind: "tweaks" })
   const [filter, setFilter] = createSignal("")
   const firstTweak = tweaks[0]
@@ -77,12 +102,24 @@ function TweaksDialog(props: DialogProps) {
   const [saving, setSaving] = createSignal(false)
 
   let scroll: ScrollBoxRenderable | undefined
+  let infoScroll: ScrollBoxRenderable | undefined
   let pendingScroll: (() => void) | undefined
+
+  function scrollInfo(delta: number): void {
+    infoScroll?.scrollBy(delta)
+  }
 
   async function cycleSetting(tweak: Tweak, setting: TweakSetting, direction: 1 | -1) {
     const current = props.store.read(tweak, setting).value
     const next = nextValue(setting, current, direction)
-    if (next !== undefined) await props.store.set(tweak, setting, next)
+    if (next === undefined) return
+    await props.store.set(tweak, setting, next)
+    if (tweak.id === progressTweak.id) void props.services.progress.configure()
+  }
+
+  async function resetSetting(tweak: Tweak, setting: TweakSetting) {
+    await props.store.reset(tweak, setting)
+    if (tweak.id === progressTweak.id) void props.services.progress.configure()
   }
 
   async function run(action: () => void | Promise<void>) {
@@ -116,8 +153,20 @@ function TweaksDialog(props: DialogProps) {
     setView({ kind: "tweak", tweak })
   }
 
+  function openInfo(section: InfoSection) {
+    setFilter("")
+    setView({ kind: "info", section })
+  }
+
   function goBack() {
     const current = view()
+    if (current.kind === "info") {
+      setFilter("")
+      setSelectedID(infoRowID(current.section))
+      setView({ kind: "tweaks" })
+      return
+    }
+
     if (current.kind === "tweak") {
       setFilter("")
       setSelectedID(tweakRowID(current.tweak))
@@ -139,6 +188,17 @@ function TweaksDialog(props: DialogProps) {
     }))
   }
 
+  function infoRows(): Row[] {
+    return infoSections.map((section) => ({
+      id: infoRowID(section),
+      title: section.title,
+      category: "Info",
+      description: section.description,
+      footer: () => "",
+      activate: () => openInfo(section),
+    }))
+  }
+
   function settingRows(tweak: Tweak): Row[] {
     return tweak.settings.map((setting) => ({
       id: settingRowID(tweak, setting),
@@ -148,14 +208,16 @@ function TweaksDialog(props: DialogProps) {
       footer: () => displayValue(setting, props.store.read(tweak, setting).value),
       activate: () => cycleSetting(tweak, setting, 1),
       cycle: (direction) => cycleSetting(tweak, setting, direction),
-      reset: () => props.store.reset(tweak, setting),
+      reset: () => resetSetting(tweak, setting),
       cycleable: true,
     }))
   }
 
   const rows = createMemo<Row[]>(() => {
     const current = view()
-    return current.kind === "tweaks" ? tweakRows() : settingRows(current.tweak)
+    if (current.kind === "tweaks") return [...tweakRows(), ...infoRows()]
+    if (current.kind === "tweak") return settingRows(current.tweak)
+    return []
   })
 
   const visible = createMemo(() => filterRows(rows(), filter()))
@@ -175,8 +237,12 @@ function TweaksDialog(props: DialogProps) {
   const ordered = createMemo(() => orderedRows(visible()))
   const selected = createMemo(() => ordered().find((row) => row.id === selectedID()))
   const placeholder = createMemo(() =>
-    view().kind === "tweaks" ? "Search tweaks" : "Search settings",
+    view().kind === "tweak" ? "Search settings" : "Search tweaks and info",
   )
+  const currentInfo = createMemo(() => {
+    const current = view()
+    return current.kind === "info" ? current.section : undefined
+  })
   // The tweak's own name fills the title line the search box took over, so the
   // screen still says which tweak it is listing.
   const subtitle = createMemo(() => {
@@ -186,20 +252,30 @@ function TweaksDialog(props: DialogProps) {
   const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 6))
 
   function move(delta: number) {
+    if (currentInfo()) {
+      scrollInfo(delta)
+      return
+    }
     const next = moveRow(ordered(), selectedID(), delta)
     if (next) setSelectedID(next.id)
   }
 
   function activate(row = selected()) {
+    if (currentInfo()) return
     if (row) void run(row.activate)
   }
 
   function cycle(direction: 1 | -1) {
+    if (currentInfo()) return
     const runCycle = selected()?.cycle
     if (runCycle) void run(() => runCycle(direction))
   }
 
   function reset() {
+    if (currentInfo()) {
+      setInfoRefresh((value) => value + 1)
+      return
+    }
     const runReset = selected()?.reset
     if (runReset) void run(runReset)
   }
@@ -222,6 +298,7 @@ function TweaksDialog(props: DialogProps) {
 
   // Keep the selected row inside the scroll viewport.
   createEffect(() => {
+    if (currentInfo()) return
     const id = selectedID()
     if (!id) return
 
@@ -278,7 +355,7 @@ function TweaksDialog(props: DialogProps) {
       {
         id: "opencode-tweaks.dialog.reset",
         bind: "ctrl+r",
-        enabled: () => view().kind === "tweak",
+        enabled: () => view().kind === "tweak" || view().kind === "info",
         run: () => reset(),
       },
       {
@@ -297,79 +374,119 @@ function TweaksDialog(props: DialogProps) {
       paddingRight={DIALOG_INSET}
       paddingBottom={1}
     >
-      <box
-        flexDirection="column"
-        paddingLeft={LIST_INSET - DIALOG_INSET}
-        paddingRight={LIST_INSET - DIALOG_INSET}
-      >
-        <box flexDirection="row" justifyContent="space-between" gap={2}>
-          <input
-            flexGrow={1}
-            value={filter()}
-            onInput={updateFilter}
-            focusedBackgroundColor={theme().background.formfield.focused}
-            cursorColor={theme().text.base}
-            focusedTextColor={theme().text.formfield.base}
-            placeholder={placeholder()}
-            placeholderColor={theme().text.muted}
-            ref={(renderable) => {
-              setTimeout(() => {
-                if (!renderable.isDestroyed) renderable.focus()
-              }, 1)
+      <Show when={currentInfo()}>
+        {(section: Accessor<InfoSection>) => (
+          <box
+            flexDirection="row"
+            gap={2}
+            paddingLeft={LIST_INSET - DIALOG_INSET}
+            paddingRight={LIST_INSET - DIALOG_INSET}
+            justifyContent="space-between"
+          >
+            <text fg={theme().text.base} flexGrow={1} overflow="hidden" wrapMode="none">
+              {section().title}
+            </text>
+            <text fg={theme().text.muted} onMouseUp={goBack}>
+              esc
+            </text>
+          </box>
+        )}
+      </Show>
+
+      <Show when={!currentInfo()}>
+        <box
+          flexDirection="column"
+          paddingLeft={LIST_INSET - DIALOG_INSET}
+          paddingRight={LIST_INSET - DIALOG_INSET}
+        >
+          <box flexDirection="row" justifyContent="space-between" gap={2}>
+            <input
+              flexGrow={1}
+              value={filter()}
+              onInput={updateFilter}
+              focusedBackgroundColor={theme().background.formfield.focused}
+              cursorColor={theme().text.base}
+              focusedTextColor={theme().text.formfield.base}
+              placeholder={placeholder()}
+              placeholderColor={theme().text.muted}
+              ref={(renderable) => {
+                setTimeout(() => {
+                  if (!renderable.isDestroyed) renderable.focus()
+                }, 1)
+              }}
+            />
+            <text fg={theme().text.muted} onMouseUp={goBack}>
+              esc
+            </text>
+          </box>
+          <Show when={subtitle()}>
+            <text fg={theme().text.muted} wrapMode="word">
+              {subtitle()}
+            </text>
+          </Show>
+        </box>
+      </Show>
+
+      <Show when={currentInfo()}>
+        {(section: Accessor<InfoSection>) => (
+          <InfoPanel
+            context={props.context}
+            store={props.store}
+            portable={props.services.portable}
+            progress={props.services.progress}
+            section={section()}
+            height={height()}
+            refresh={infoRefresh()}
+            onScroll={(renderable) => {
+              infoScroll = renderable
             }}
           />
-          <text fg={theme().text.muted} onMouseUp={goBack}>
-            esc
-          </text>
-        </box>
-        <Show when={subtitle()}>
-          <text fg={theme().text.muted} wrapMode="word">
-            {subtitle()}
-          </text>
-        </Show>
-      </box>
+        )}
+      </Show>
 
-      <box marginLeft={-DIALOG_INSET} marginRight={-DIALOG_INSET}>
-        <scrollbox
-          maxHeight={height()}
-          scrollbarOptions={{ visible: false }}
-          ref={(renderable) => {
-            scroll = renderable
-          }}
-        >
-          <Show
-            when={display().length > 0}
-            fallback={
-              <box paddingLeft={LIST_INSET} paddingRight={LIST_INSET}>
-                <text fg={theme().text.muted}>No results found</text>
-              </box>
-            }
+      <Show when={!currentInfo()}>
+        <box marginLeft={-DIALOG_INSET} marginRight={-DIALOG_INSET}>
+          <scrollbox
+            maxHeight={height()}
+            scrollbarOptions={{ visible: false }}
+            ref={(renderable) => {
+              scroll = renderable
+            }}
           >
-            <For each={display()}>
-              {(item, index) =>
-                item.kind === "category" ? (
-                  <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={LIST_INSET}>
-                    <text fg={theme().text.muted}>{item.title}</text>
-                  </box>
-                ) : (
-                  <RowView
-                    row={item.row}
-                    active={item.row.id === selectedID()}
-                    onHover={() => setSelectedID(item.row.id)}
-                    onActivate={() => activate(item.row)}
-                  />
-                )
+            <Show
+              when={display().length > 0}
+              fallback={
+                <box paddingLeft={LIST_INSET} paddingRight={LIST_INSET}>
+                  <text fg={theme().text.muted}>No results found</text>
+                </box>
               }
-            </For>
-          </Show>
-        </scrollbox>
-        {/* A row is reserved as soon as one option has a description, so the dialog keeps its height. */}
-        <box paddingTop={1} paddingLeft={LIST_INSET} paddingRight={LIST_INSET} flexShrink={0}>
-          <text fg={theme().surface("dialog.footer").text.muted} wrapMode="word">
-            {selected()?.description ?? " "}
-          </text>
+            >
+              <For each={display()}>
+                {(item, index) =>
+                  item.kind === "category" ? (
+                    <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={LIST_INSET}>
+                      <text fg={theme().text.muted}>{item.title}</text>
+                    </box>
+                  ) : (
+                    <RowView
+                      row={item.row}
+                      active={item.row.id === selectedID()}
+                      onHover={() => setSelectedID(item.row.id)}
+                      onActivate={() => activate(item.row)}
+                    />
+                  )
+                }
+              </For>
+            </Show>
+          </scrollbox>
+          {/* A row is reserved as soon as one option has a description, so the dialog keeps its height. */}
+          <box paddingTop={1} paddingLeft={LIST_INSET} paddingRight={LIST_INSET} flexShrink={0}>
+            <text fg={theme().surface("dialog.footer").text.muted} wrapMode="word">
+              {selected()?.description ?? " "}
+            </text>
+          </box>
         </box>
-      </box>
+      </Show>
     </box>
   )
 }

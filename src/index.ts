@@ -2,14 +2,16 @@ import { Plugin } from "@opencode/plugin"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
+import { createFeedbackGate, type ProgressUpdates } from "./progress/feedback"
 import { readQuotas } from "./quota/service"
-import { Portable, Quota } from "./rpc"
+import { Portable, Progress, Quota } from "./rpc"
 
 export default Plugin.define({
   id: "opencode-tweaks",
   async setup(context) {
     const portable = createPortableStore(context.location.directory)
     const vault = createPasswordVault()
+    const feedback = createFeedbackGate()
 
     const quota = await context.rpc.register(Quota, {
       snapshot: async (input, call) => {
@@ -18,6 +20,33 @@ export default Plugin.define({
         return { snapshots: await readQuotas(context, providerID, call.signal) }
       },
     })
+
+    const progress = await context.rpc.register(Progress, {
+      configure: async (input) => {
+        const { estimate, sessionID, updates } = input as {
+          estimate?: boolean
+          sessionID?: string
+          updates?: ProgressUpdates
+        }
+        feedback.configure(estimate === true, sessionID, updates)
+        return { ok: true }
+      },
+    })
+
+    // The promise context is the only one available to this plugin. Older
+    // OpenCode builds may not expose session hooks yet, so the strip degrades
+    // to activity mode instead of failing setup.
+    const hook = context.session?.hook
+    const feedbackHook =
+      typeof hook === "function"
+        ? await hook("context", (request) => {
+            const instruction = feedback.instruction(request.sessionID)
+            if (!instruction) return
+            // The hook may run more than once for the same request array.
+            if (request.system.some((part) => part.text === instruction)) return
+            request.system.push({ type: "text", text: instruction })
+          })
+        : undefined
 
     const portableRegistration = await context.rpc.register(Portable, {
       scan: async () => {
@@ -97,6 +126,8 @@ export default Plugin.define({
     })
 
     return async () => {
+      await feedbackHook?.dispose()
+      await progress.dispose()
       await portableRegistration.dispose()
       await quota.dispose()
     }

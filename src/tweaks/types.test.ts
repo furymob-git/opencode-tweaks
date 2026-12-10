@@ -3,6 +3,7 @@ import { costTweak } from "./cost"
 import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
 import { portableTweak } from "./portable"
+import { progressTweak } from "./progress"
 import { quotaTweak } from "./quota"
 import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
@@ -344,6 +345,40 @@ describe("modelTweak", () => {
       align: "right",
       free: "reference",
     })
+  })
+})
+
+describe("progressTweak", () => {
+  it("stays out of the way until a turn is armed, with display defaults on", () => {
+    const defaults = Object.fromEntries(
+      progressTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+
+    expect(defaults).toEqual({
+      enabled: true,
+      mode: "command",
+      fallback: false,
+      label: true,
+      estimate: false,
+      updates: "replies",
+      elapsed: true,
+      animate: true,
+      linger: "2500",
+    })
+
+    const mode = progressTweak.settings.find((setting) => setting.id === "mode")
+    expect(mode?.kind).toBe("select")
+    expect(mode?.values).toEqual(["command", "auto"])
+
+    const updates = progressTweak.settings.find((setting) => setting.id === "updates")
+    expect(updates?.kind).toBe("select")
+    expect(updates?.values).toEqual(["replies", "tools"])
+    expect(updates?.default).toBe("replies")
+
+    const linger = progressTweak.settings.find((setting) => setting.id === "linger")
+    expect(linger?.kind).toBe("select")
+    expect(linger?.values).toEqual(["1500", "2500", "5000", "never"])
+    expect(linger?.default).toBe("2500")
   })
 })
 
