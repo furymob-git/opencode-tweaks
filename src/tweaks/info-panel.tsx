@@ -6,7 +6,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  type JSX,
   on,
   onCleanup,
   onMount,
@@ -23,6 +22,7 @@ import {
 import { formatElapsed } from "../progress/plan"
 import { errorText } from "../quota/format"
 import { formatCost } from "../usage/cost"
+import type { InfoSection } from "./info-sections"
 import type { PortableController, PortableScanView } from "./portable-sync"
 import type { ProgressController } from "./progress-sync"
 import { tweaks } from "./registry"
@@ -33,6 +33,7 @@ export function InfoPanel(props: {
   readonly store: SettingsStore
   readonly portable: PortableController
   readonly progress: ProgressController
+  readonly section: InfoSection
   readonly height: number
   /** Reload the portable scan when the parent increments this number. */
   readonly refresh: number
@@ -44,6 +45,8 @@ export function InfoPanel(props: {
   let disposed = false
 
   async function load(): Promise<void> {
+    if (props.section.id !== "portable") return
+
     setLoading(true)
     setError(undefined)
     try {
@@ -57,7 +60,7 @@ export function InfoPanel(props: {
   }
 
   onMount(() => {
-    void load()
+    if (props.section.id === "portable") void load()
   })
   onCleanup(() => {
     disposed = true
@@ -65,9 +68,19 @@ export function InfoPanel(props: {
 
   createEffect(
     on(
+      () => props.section.id,
+      (id) => {
+        if (id === "portable") void load()
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(
       () => props.refresh,
       () => {
-        if (props.refresh > 0) void load()
+        if (props.refresh > 0 && props.section.id === "portable") void load()
       },
       { defer: true },
     ),
@@ -122,79 +135,70 @@ export function InfoPanel(props: {
   return (
     <box flexDirection="column" paddingLeft={1} paddingRight={1}>
       <text fg={theme().text.muted} wrapMode="word">
-        Local statistics for this workspace. Nothing is sent to a model.
+        {props.section.description}
       </text>
       <scrollbox
         maxHeight={props.height}
         scrollbarOptions={{ visible: false }}
         ref={(renderable) => props.onScroll(renderable)}
       >
-        <Section title="This project">
-          <Row
-            label="Workspace"
-            value={directory() ? props.context.ui.format.path(directory()) : "-"}
-          />
-          <Row label="Branch" value={branch()} />
-          <Row label="Sessions" value={sessions()} />
-          <Row label="Tokens" value={formatCompact(project().tokens)} />
-          <Row label="Cost" value={formatCost(project().cost)} />
-          <Row label="Last activity" value={formatTimestamp(project().lastUpdated)} />
-        </Section>
-
-        <Section title="Progress">
-          <Row label="Bars shown" value={String(progress().bars)} />
-          <Row label="Plans read" value={String(progress().plans)} />
-          <Row label="Completed turns" value={String(progress().completed)} />
-          <Row label="Commands run" value={String(progress().commands)} />
-          <Row label="Tracked time" value={formatElapsed(progress().trackedMs)} />
-          <Row label="Last bar" value={formatTimestamp(progress().lastAt)} />
-        </Section>
-
-        <Section title="Portable">
-          <Show
-            when={portableTotals()}
-            fallback={<Row label="Files" value={loading() ? "scanning..." : "-"} />}
-          >
-            {(summary: Accessor<PortableSummary>) => (
-              <>
-                <Row label="Files" value={String(summary().files)} />
-                <Row label="Locked" value={String(summary().locked)} />
-                <Row label="Invalid" value={String(summary().invalid)} />
-                <Row label="Size" value={formatBytes(summary().size)} />
-              </>
-            )}
+        <box flexDirection="column" paddingTop={1}>
+          <Show when={props.section.id === "project"}>
+            <Row
+              label="Workspace"
+              value={directory() ? props.context.ui.format.path(directory()) : "-"}
+            />
+            <Row label="Branch" value={branch()} />
+            <Row label="Sessions" value={sessions()} />
+            <Row label="Tokens" value={formatCompact(project().tokens)} />
+            <Row label="Cost" value={formatCost(project().cost)} />
+            <Row label="Last activity" value={formatTimestamp(project().lastUpdated)} />
           </Show>
-          <Show when={scan()}>
-            {(view: Accessor<PortableScanView>) => (
-              <Row label="Directory" value={props.context.ui.format.path(view().directory)} />
-            )}
+
+          <Show when={props.section.id === "progress"}>
+            <Row label="Bars shown" value={String(progress().bars)} />
+            <Row label="Plans read" value={String(progress().plans)} />
+            <Row label="Completed turns" value={String(progress().completed)} />
+            <Row label="Commands run" value={String(progress().commands)} />
+            <Row label="Tracked time" value={formatElapsed(progress().trackedMs)} />
+            <Row label="Last bar" value={formatTimestamp(progress().lastAt)} />
           </Show>
-        </Section>
 
-        <Section title="Tweaks">
-          <Row label="Enabled" value={enabledTweaks()} />
-        </Section>
+          <Show when={props.section.id === "portable"}>
+            <Show
+              when={portableTotals()}
+              fallback={<Row label="Files" value={loading() ? "scanning..." : "-"} />}
+            >
+              {(summary: Accessor<PortableSummary>) => (
+                <>
+                  <Row label="Files" value={String(summary().files)} />
+                  <Row label="Locked" value={String(summary().locked)} />
+                  <Row label="Invalid" value={String(summary().invalid)} />
+                  <Row label="Size" value={formatBytes(summary().size)} />
+                </>
+              )}
+            </Show>
+            <Show when={scan()}>
+              {(view: Accessor<PortableScanView>) => (
+                <Row label="Directory" value={props.context.ui.format.path(view().directory)} />
+              )}
+            </Show>
+            <Show when={error()}>
+              <text fg={theme().text.feedback.warning.base} wrapMode="word">
+                {error()}
+              </text>
+            </Show>
+          </Show>
 
-        <Section title="Prompt cost">
-          <Row label="Tokens added" value="0" tone="good" />
-        </Section>
+          <Show when={props.section.id === "tweaks"}>
+            <Row label="Enabled" value={enabledTweaks()} />
+          </Show>
 
-        <Show when={error()}>
-          <text fg={theme().text.feedback.warning.base} wrapMode="word">
-            {error()}
-          </text>
-        </Show>
+          <Show when={props.section.id === "prompt"}>
+            <Row label="Tokens added" value="0" tone="good" />
+          </Show>
+        </box>
       </scrollbox>
-    </box>
-  )
-}
-
-function Section(props: { readonly title: string; readonly children: JSX.Element }) {
-  const context = usePlugin()
-  return (
-    <box flexDirection="column" paddingTop={1}>
-      <text fg={context.theme.text.muted}>{props.title}</text>
-      {props.children}
     </box>
   )
 }

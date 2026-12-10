@@ -11,7 +11,7 @@ optional, and the defaults stay exactly where they are.
 
 ## Status
 
-Early development. The `/tweaks` menu with its `Info` tab, the OpenCode Go quota sidebar, the `/quota` history report,
+Early development. The `/tweaks` menu with its `Info` section, the OpenCode Go quota sidebar, the `/quota` history report,
 `/spend`, the `/progress` strip, and portable conversations are in place. Both the tweak list and the configuration
 format may change before the first stable release.
 
@@ -60,15 +60,16 @@ resolve from the config file that contains the entry and must point at a directo
 
 ## Settings
 
-Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: a `Tweaks`/`Info` tab row sits on
-top, the search box fills the row under it, and rows run edge to edge with a selection bar. The selected row's
-description sits below the list, and the value on the right shows `‹ ›` while it changes with `←`/`→`, or `↵` when the
-row opens another page. Search matches titles, categories, and descriptions.
+Run `/tweaks` to open the settings menu. It follows OpenCode's own settings screen: the search box sits on top, and rows
+run edge to edge with a selection bar. The selected row's description sits below the list, and the value on the right
+shows `‹ ›` while it changes with `←`/`→`, or `↵` when the row opens another page. Search matches titles, categories,
+and descriptions.
 
-The menu has two tabs: `Tweaks` for settings and `Info` for read-only local statistics. Press `tab` to switch between
-them. The tweak list opens first; selecting one shows its settings. Boolean settings toggle in place; other settings
-cycle through their values with `enter` or `←`/`→`. Press `ctrl+r` to reset the selected setting, or to rescan portable
-files from `Info`. `esc` goes back to the tweak list from a tweak or from `Info`, and closes the menu from the list.
+The menu opens on the tweak list. Selecting a tweak shows its settings; boolean settings toggle in place, other settings
+cycle through their values with `enter` or `←`/`→`. The list ends with an `Info` section for read-only local statistics:
+`Project`, `Progress`, `Portable`, `Tweaks`, and `Prompt cost`. Selecting one opens that group's values. `ctrl+r` resets
+the selected setting, or rescans portable files from the `Portable` group. `esc` goes back to the list from a tweak or
+an info group, and closes the menu from the list.
 
 The command also appears in the palette under `Tweaks`. Its id is `opencode-tweaks.tweaks` if you want to bind a key in
 `cli.json`.
@@ -102,7 +103,8 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 ## Tweaks
 
-`/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`.
+`/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`. An `Info` section follows them with
+read-only local statistics.
 
 | Section  | Tweak      | What it does                                                       | Default |
 | -------- | ---------- | ------------------------------------------------------------------ | ------- |
@@ -325,9 +327,9 @@ out, and ignores a finished plan from a previous turn. A plan written during the
 the agent writes it at the end. An estimate does not need to reach `100%`: a successful turn end fills and completes
 the bar.
 
-The `Info` tab of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed turns,
-tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the number of
-enabled tweaks. It is read-only and nothing leaves the machine.
+The `Info` section of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed
+turns, tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the
+number of enabled tweaks. It is read-only and nothing leaves the machine.
 
 ### Portable conversations
 
@@ -455,7 +457,8 @@ src/
     progress.ts     progress tweak definition
     progress-sync.ts per-turn arm and local counters
     progress-bar.tsx custom progress renderable and strip
-    info-panel.tsx  Info tab statistics
+    info-panel.tsx  read-only Info section rows
+    info-sections.ts Info categories shown in /tweaks
     portable.ts     portable tweak definition
     portable-sync.ts import, export, local copies, conflicts, and tab placement
     portable-dialog.tsx /portable list and conflict resolution
