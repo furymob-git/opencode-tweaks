@@ -10,7 +10,7 @@ export const costTweak = defineTweak({
   id: "cost",
   title: "Cost",
   description: "Show what a turn and the whole session cost.",
-  category: "Session",
+  section: "Usage",
   /** Cost used to live in the token tweak; keep those choices readable. */
   legacy: {
     id: "tokens",

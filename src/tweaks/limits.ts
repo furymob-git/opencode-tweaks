@@ -11,7 +11,7 @@ export const limitsTweak = defineTweak({
   id: "limits",
   title: "Limits",
   description: "Check the daily budget when a turn starts and offer to stop it.",
-  category: "Limits",
+  section: "Budget",
   settings: [
     {
       id: "enabled",
@@ -27,7 +27,7 @@ export const limitsTweak = defineTweak({
       title: "Daily check",
       description:
         "Ask when a turn starts after the daily budget is spent, offering to keep going or stop that turn.",
-      category: "Checks",
+      category: "General",
       kind: "boolean",
       default: true,
     },

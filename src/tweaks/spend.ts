@@ -9,7 +9,7 @@ export const spendTweak = defineTweak({
   id: "spend",
   title: "Spend",
   description: "Show what recent sessions cost from /spend.",
-  category: "Spend",
+  section: "Budget",
   settings: [
     {
       id: "enabled",

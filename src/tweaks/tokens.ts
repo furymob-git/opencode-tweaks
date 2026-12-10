@@ -9,7 +9,7 @@ export const tokensTweak = defineTweak({
   id: "tokens",
   title: "Tokens",
   description: "Show token usage for a turn and for the whole session.",
-  category: "Session",
+  section: "Usage",
   settings: [
     {
       id: "enabled",

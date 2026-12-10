@@ -9,7 +9,7 @@ export const portableTweak = defineTweak({
   id: "portable",
   title: "Portable",
   description: "Store conversations in the repository and reopen them as tabs on every PC.",
-  category: "Sessions",
+  section: "Sessions",
   settings: [
     {
       id: "enabled",

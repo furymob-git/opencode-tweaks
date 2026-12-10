@@ -46,8 +46,8 @@ export interface Tweak {
   readonly id: string
   readonly title: string
   readonly description: string
-  /** Group shown in the `/tweaks` list. */
-  readonly category: string
+  /** Section shown in the `/tweaks` list. */
+  readonly section: string
   readonly settings: readonly TweakSetting[]
   readonly legacy?: TweakLegacy
 }
