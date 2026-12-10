@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   activityLabel,
+  completionLinger,
+  DEFAULT_COMPLETION_LINGER_MS,
   formatElapsed,
   parseTodos,
   planProgress,
@@ -321,6 +323,23 @@ describe("formatElapsed", () => {
     expect(formatElapsed(754_000)).toBe("12m 34s")
     expect(formatElapsed(3_600_000)).toBe("1h")
     expect(formatElapsed(3_840_000)).toBe("1h 04m")
+  })
+})
+
+describe("completionLinger", () => {
+  it("defaults to 2.5 seconds and accepts a never hold", () => {
+    expect(DEFAULT_COMPLETION_LINGER_MS).toBe(2500)
+    expect(completionLinger(undefined)).toBe(2500)
+    expect(completionLinger("1500")).toBe(1500)
+    expect(completionLinger("2500")).toBe(2500)
+    expect(completionLinger(5000)).toBe(5000)
+    expect(completionLinger("never")).toBe("never")
+  })
+
+  it("falls back on an unknown or negative value", () => {
+    expect(completionLinger("soon")).toBe(2500)
+    expect(completionLinger(-1)).toBe(2500)
+    expect(completionLinger(true)).toBe(2500)
   })
 })
 

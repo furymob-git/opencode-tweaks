@@ -77,6 +77,17 @@ export const progressTweak = defineTweak({
       kind: "boolean",
       default: true,
     },
+    {
+      id: "linger",
+      title: "Keep after completion",
+      description:
+        "How long the finished bar stays on screen. Never keeps it until the next turn starts.",
+      category: "Display",
+      kind: "select",
+      values: ["1500", "2500", "5000", "never"],
+      labels: ["1.5 s", "2.5 s", "5 s", "Never"],
+      default: "2500",
+    },
   ],
 })
 

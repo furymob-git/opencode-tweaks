@@ -1,5 +1,5 @@
 import type { Context } from "@opencode/plugin/tui/context"
-import { COMPLETION_LINGER_MS } from "../progress/plan"
+import { completionLinger } from "../progress/plan"
 import {
   emptyProgressStats,
   type ProgressStats,
@@ -109,17 +109,21 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
     })
   }
 
-  // The strip lingers for a moment after the turn ends. Keeping the arm for
-  // that same moment keeps the strip from blinking out and back in; a turn
-  // that starts sooner disarms it in the started handler.
+  // The strip holds after the turn on its own. The arm follows the hold so the
+  // next turn starts unarmed unless /progress arms it again. A "never" hold
+  // drops the arm immediately while the strip stays visible.
   function scheduleDisarm(sessionID: string): void {
     if (!armedState.sessions[sessionID] || timers.has(sessionID)) return
-    const timer = setTimeout(() => {
-      timers.delete(sessionID)
-      updateArmed((draft) => {
-        delete draft.sessions[sessionID]
-      })
-    }, COMPLETION_LINGER_MS)
+    const hold = completionLinger(setting("linger"))
+    const timer = setTimeout(
+      () => {
+        timers.delete(sessionID)
+        updateArmed((draft) => {
+          delete draft.sessions[sessionID]
+        })
+      },
+      hold === "never" ? 0 : hold,
+    )
     timers.set(sessionID, timer)
   }
 

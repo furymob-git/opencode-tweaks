@@ -362,11 +362,17 @@ describe("progressTweak", () => {
       estimate: false,
       elapsed: true,
       animate: true,
+      linger: "2500",
     })
 
     const mode = progressTweak.settings.find((setting) => setting.id === "mode")
     expect(mode?.kind).toBe("select")
     expect(mode?.values).toEqual(["command", "auto"])
+
+    const linger = progressTweak.settings.find((setting) => setting.id === "linger")
+    expect(linger?.kind).toBe("select")
+    expect(linger?.values).toEqual(["1500", "2500", "5000", "never"])
+    expect(linger?.default).toBe("2500")
   })
 })
 
