@@ -389,9 +389,10 @@ export function ProgressStrip(props: {
   )
   const summary = createMemo(() => {
     const currentPlan = plan()
-    if (currentPlan) return planProgress(currentPlan)
+    if (currentPlan?.fresh) return planProgress(currentPlan)
     const currentEstimate = estimate()
     if (currentEstimate) return estimateSummary(currentEstimate)
+    if (currentPlan) return planProgress(currentPlan)
     return undefined
   })
 
@@ -537,13 +538,19 @@ export function ProgressStrip(props: {
     return "Working"
   }
   const count = () => summary()?.count
+  const labelTask = createMemo(() => {
+    const current = summary()
+    if (current?.current) return current.current
+    const currentPlan = plan()
+    return currentPlan ? planProgress(currentPlan).current : undefined
+  })
   const detail = () => {
     if (!label()) return undefined
     const current = summary()
     if (current?.complete) return current.source === "estimate" ? "Complete" : "All tasks complete"
-    if (current?.current) return current.current.content
-    if (!plan()) return activityLabel(messages())
-    return undefined
+    const task = labelTask()
+    if (task) return task.content
+    return activityLabel(messages())
   }
   const remaining = createMemo(() => {
     if (!elapsed()) return undefined

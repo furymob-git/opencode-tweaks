@@ -315,9 +315,10 @@ rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels
 cell speed, and a 420 ms wash to the success color at the end. Turning it off snaps the fill, drops the glow, and keeps
 the track static. `Enabled` removes the strip and the command.
 
-A plan takes priority over an estimate. The bar counts completed todos, leaves cancelled ones out, and ignores a
-finished plan from a previous turn. A plan written during the current turn is always used, even when the agent writes it
-at the end. An estimate of `100%` fills and completes the bar the same way a finished plan does.
+A plan written during the current turn takes priority over an estimate. An older plan that still has open work follows the
+estimate, so a fresh percentage is not hidden by a stale list. The bar counts completed todos, leaves cancelled ones
+out, and ignores a finished plan from a previous turn. A plan written during the current turn is always used, even when
+the agent writes it at the end. An estimate of `100%` fills and completes the bar the same way a finished plan does.
 
 The `Info` tab of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed turns,
 tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the number of
