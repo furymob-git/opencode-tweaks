@@ -103,15 +103,15 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 `/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`.
 
-| Section  | Tweak      | What it does                                                     | Default |
-| -------- | ---------- | ---------------------------------------------------------------- | ------- |
-| Budget   | `quota`    | Provider quota, daily budget, and the `/quota` report.           | On      |
-| Budget   | `limits`   | Ask before a turn once the daily budget is spent.                | Off     |
-| Budget   | `spend`    | `/spend` spending report for recent sessions.                    | On      |
-| Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.         | On      |
-| Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                | On      |
-| Usage    | `model`    | Current model list price and peak state in the sidebar.          | On      |
-| Sessions | `portable` | Conversations stored in the repository and reopened on every PC. | On      |
+| Section  | Tweak      | What it does                                                       | Default |
+| -------- | ---------- | ------------------------------------------------------------------ | ------- |
+| Budget   | `quota`    | Provider quota, daily budget, and the `/quota` report.             | On      |
+| Budget   | `limits`   | Ask before a turn once the daily budget is spent.                  | Off     |
+| Budget   | `spend`    | `/spend` spending report for recent sessions.                      | On      |
+| Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.           | On      |
+| Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                  | On      |
+| Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
+| Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
 
 ### Quota
 
