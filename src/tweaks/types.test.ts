@@ -53,7 +53,7 @@ function tweak(settings: readonly TweakSetting[]): Tweak {
     id: "demo",
     title: "Demo",
     description: "A test tweak.",
-    category: "Demo",
+    section: "Demo",
     settings,
   }
 }

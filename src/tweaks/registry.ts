@@ -7,15 +7,18 @@ import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
 import type { Tweak } from "./types"
 
-/** Every tweak shown by `/tweaks`. Add new definitions here. */
+/**
+ * Every tweak shown by `/tweaks`. The order defines the sections and the rows
+ * inside them, so keep each section's tweaks together.
+ */
 export const tweaks: readonly Tweak[] = [
   quotaTweak,
   limitsTweak,
   spendTweak,
-  portableTweak,
   tokensTweak,
   costTweak,
   modelTweak,
+  portableTweak,
 ]
 
 export function findTweak(id: string): Tweak | undefined {

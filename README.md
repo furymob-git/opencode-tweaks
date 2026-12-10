@@ -101,15 +101,17 @@ Resetting a setting drops the local value, so the option or default applies agai
 
 ## Tweaks
 
-| Tweak      | What it does                                                     | Default |
-| ---------- | ---------------------------------------------------------------- | ------- |
-| `quota`    | Provider quota, daily budget, and the `/quota` report.           | On      |
-| `limits`   | Ask before a turn once the daily budget is spent.                | Off     |
-| `spend`    | `/spend` spending report for recent sessions.                    | On      |
-| `portable` | Conversations stored in the repository and reopened on every PC. | On      |
-| `tokens`   | Token usage per turn, plus session totals at the bottom.         | On      |
-| `cost`     | Cost per turn, plus session totals at the bottom.                | On      |
-| `model`    | Current model list price and peak state in the sidebar.          | On      |
+`/tweaks` groups these into three sections: `Budget`, `Usage`, and `Sessions`.
+
+| Section  | Tweak      | What it does                                                     | Default |
+| -------- | ---------- | ---------------------------------------------------------------- | ------- |
+| Budget   | `quota`    | Provider quota, daily budget, and the `/quota` report.           | On      |
+| Budget   | `limits`   | Ask before a turn once the daily budget is spent.                | Off     |
+| Budget   | `spend`    | `/spend` spending report for recent sessions.                    | On      |
+| Usage    | `tokens`   | Token usage per turn, plus session totals at the bottom.         | On      |
+| Usage    | `cost`     | Cost per turn, plus session totals at the bottom.                | On      |
+| Usage    | `model`    | Current model list price and peak state in the sidebar.          | On      |
+| Sessions | `portable` | Conversations stored in the repository and reopened on every PC. | On      |
 
 ### Quota
 
@@ -195,32 +197,6 @@ The report covers the sessions the TUI lists, subagents included, and reads the 
 the window. A session whose messages are not loaded yet is synced when the dialog opens; a failed sync keeps whatever
 messages were already there, so a session that has never been opened may contribute only its loaded turns.
 
-### Portable conversations
-
-`/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
-conversation: `make portable` exports it to `.opencode/portable/<sessionID>.json`, and `stop syncing` removes the file
-and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
-`synced`, `push`, `update`, `conflict`, `pull`, or `broken`.
-
-Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
-opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
-move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
-commit and push.
-
-At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
-reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
-unless the file changed in the meantime; then the row waits for an explicit update instead of overwriting another
-machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local
-conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
-running one is refused, and a recovery copy is written before a replacement starts.
-
-The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
-data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
-and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
-
-Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
-subagent sessions is not replaced automatically.
-
 ### Tokens
 
 Tokens shows two token counts, each with its own toggle.
@@ -304,6 +280,32 @@ DeepSeek and OpenCode Go: `×2` in the warning colour during the higher window a
 it. A model without a schedule shows nothing. The marker stays visible when the card is collapsed. `Peak only` hides
 `×1`, so the header stays empty at the base price. The badge on the turn cost still records the window each round
 started in.
+
+### Portable conversations
+
+`/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
+conversation: `make portable` exports it to `.opencode/portable/<sessionID>.json`, and `stop syncing` removes the file
+and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
+`synced`, `push`, `update`, `conflict`, `pull`, or `broken`.
+
+Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
+opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
+move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
+commit and push.
+
+At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
+reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
+unless the file changed in the meantime; then the row waits for an explicit update instead of overwriting another
+machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep both`. `Keep both` forks the local
+conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
+running one is refused, and a recovery copy is written before a replacement starts.
+
+The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
+data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
+and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
+
+Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
+subagent sessions is not replaced automatically.
 
 ## Development
 
