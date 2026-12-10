@@ -61,6 +61,17 @@ export const progressTweak = defineTweak({
       default: false,
     },
     {
+      id: "updates",
+      title: "Estimate updates",
+      description:
+        "Where the model writes the progress marker. Before tools adds a short visible status line before each tool call, useful when the strip follows the estimate instead of a todo plan.",
+      category: "Display",
+      kind: "select",
+      values: ["replies", "tools"],
+      labels: ["Replies only", "Before tools"],
+      default: "replies",
+    },
+    {
       id: "elapsed",
       title: "Elapsed time",
       description: "Show how long the running turn has taken.",

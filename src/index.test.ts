@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import plugin from "./index"
-import { PROGRESS_INSTRUCTION } from "./progress/feedback"
+import { PROGRESS_INSTRUCTION, PROGRESS_TOOL_INSTRUCTION } from "./progress/feedback"
 import { Portable, Progress, Quota } from "./rpc"
 
 type PluginContext = Parameters<typeof plugin.setup>[0]
@@ -79,6 +79,18 @@ describe("server setup", () => {
 
     await cleanup?.()
     expect(test.disposals).toEqual(["hook:context", Progress.id, Portable.id, Quota.id])
+  })
+
+  it("forwards the selected update mode", async () => {
+    const test = harness()
+    const cleanup = await plugin.setup(test.context)
+
+    await test.configure()?.({ estimate: true, sessionID: "ses_one", updates: "tools" })
+    const request = { sessionID: "ses_one", system: [{ type: "text" as const, text: "base" }] }
+    await test.hook()?.(request)
+
+    expect(request.system.map((part) => part.text)).toEqual(["base", PROGRESS_TOOL_INSTRUCTION])
+    await cleanup?.()
   })
 
   it("stays inert when a build has no session hooks", async () => {

@@ -84,12 +84,13 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
         mode: setting("mode") === "auto" ? "auto" : "command",
         armed: armedState.sessions[sessionID] === true,
       })
+    const updates = setting("updates") === "tools" ? "tools" : "replies"
     configuring = configuring.then(async () => {
       try {
         await context.client
           .rpc(Progress)
           .configure(
-            { estimate: next, sessionID: next ? sessionID : undefined },
+            { estimate: next, sessionID: next ? sessionID : undefined, updates },
             { location: { directory } },
           )
       } catch {

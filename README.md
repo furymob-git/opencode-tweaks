@@ -314,8 +314,14 @@ final `100`; the instruction caps the link at `99`. A turn that fails or is inte
 parser only accepts the exact hidden link at the start of a reply, with text after it on the same line or the next, so a
 visible percentage, a quoted example, or a link-only message never fakes an estimate; the strip falls back to the
 activity line instead. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing.
-Changing the setting mid-session invalidates the cached prefix once. Only the session on screen receives the instruction,
-so subagents and background sessions keep their normal prompt.
+Changing the estimate or update mode mid-session invalidates the cached prefix once. Only the session on screen receives
+the instruction, so subagents and background sessions keep their normal prompt.
+
+`Estimate updates` defaults to `Replies only`. `Before tools` asks the model to write one short visible status line
+before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The parser reads the
+marker from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
+percentage moving between replies. It adds a few output tokens and one short line per tool call; on a tool-heavy turn
+those lines add up and stay in the conversation as context. `Replies only` adds no chatter.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update

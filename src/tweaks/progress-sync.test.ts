@@ -69,22 +69,38 @@ describe("startProgress estimate gate", () => {
     const controller = startProgress(test.context, test.store)
 
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: false, sessionID: undefined })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: false,
+      sessionID: undefined,
+      updates: "replies",
+    })
 
     controller.toggle()
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: true, sessionID: "ses_one" })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: true,
+      sessionID: "ses_one",
+      updates: "replies",
+    })
     expect(test.toast.show).toHaveBeenCalledWith(
       expect.objectContaining({ message: "Progress on for this turn." }),
     )
 
     controller.toggle()
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: false, sessionID: undefined })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: false,
+      sessionID: undefined,
+      updates: "replies",
+    })
 
     test.settings.mode = "auto"
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: true, sessionID: "ses_one" })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: true,
+      sessionID: "ses_one",
+      updates: "replies",
+    })
 
     controller.dispose()
   })
@@ -95,11 +111,42 @@ describe("startProgress estimate gate", () => {
 
     controller.toggle()
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: true, sessionID: "ses_one" })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: true,
+      sessionID: "ses_one",
+      updates: "replies",
+    })
 
     test.settings.estimate = false
     await controller.configure()
-    expect(test.calls.at(-1)).toEqual({ estimate: false, sessionID: undefined })
+    expect(test.calls.at(-1)).toEqual({
+      estimate: false,
+      sessionID: undefined,
+      updates: "replies",
+    })
+
+    controller.dispose()
+  })
+
+  it("forwards the selected update mode", async () => {
+    const test = harness()
+    const controller = startProgress(test.context, test.store)
+
+    test.settings.updates = "tools"
+    await controller.configure()
+    expect(test.calls.at(-1)).toEqual({
+      estimate: false,
+      sessionID: undefined,
+      updates: "tools",
+    })
+
+    controller.toggle()
+    await controller.configure()
+    expect(test.calls.at(-1)).toEqual({
+      estimate: true,
+      sessionID: "ses_one",
+      updates: "tools",
+    })
 
     controller.dispose()
   })

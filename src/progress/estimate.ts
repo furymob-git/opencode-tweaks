@@ -34,12 +34,14 @@ function messageCreated(message: Record<string, unknown>): number | undefined {
 
 const HIDDEN_LINK = /^\[\u200B\]\(\u200B\s*(?:"(\d{1,3})%?"|'(\d{1,3})%?'|\((\d{1,3})%?\))\s*\)/
 
-/**
- * The percentage in the hidden link that prefixes a reply. The link needs a
- * non-empty body after it, on the same line or the next, so a link-only
- * message never drives the strip. A partial link is ignored while streaming.
- */
-export function parseEstimate(text: string): number | undefined {
+interface Marker {
+  readonly percent: number
+  /** The text after the link on its line or the next, empty for a lone link. */
+  readonly body: string
+}
+
+/** The exact hidden link at the start of a part, with or without body text. */
+function readMarker(text: string): Marker | undefined {
   const start = text.trimStart()
   if (start.length === 0) return undefined
 
@@ -50,17 +52,36 @@ export function parseEstimate(text: string): number | undefined {
   const match = HIDDEN_LINK.exec(line)
   if (!match) return undefined
 
-  const inline = line.slice(match[0].length).trim()
-  if (inline.length === 0 && following.length === 0) return undefined
-
   const percent = Number(match[1] ?? match[2] ?? match[3])
-  return Number.isInteger(percent) && percent >= 0 && percent <= 100 ? percent : undefined
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) return undefined
+
+  return { percent, body: `${line.slice(match[0].length).trim()}${following}` }
+}
+
+/** Whether a tool part follows this part in the same assistant message. */
+function toolFollows(content: readonly unknown[], partIndex: number): boolean {
+  for (let index = partIndex + 1; index < content.length; index++) {
+    if (record(content[index])?.type === "tool") return true
+  }
+  return false
+}
+
+/**
+ * The percentage in the hidden link that prefixes a reply. The link needs a
+ * non-empty body after it, on the same line or the next, so a link-only
+ * message never drives the strip. A partial link is ignored while streaming.
+ */
+export function parseEstimate(text: string): number | undefined {
+  const marker = readMarker(text)
+  return marker !== undefined && marker.body.length > 0 ? marker.percent : undefined
 }
 
 /**
  * The last hidden link written in the current turn, before the revert
  * boundary. Visible replies are the requested source; a marker found in a
  * reasoning part is accepted as a fallback, since some models put it there.
+ * A text part that is only the link still counts when a tool call follows in
+ * the same message: that is the `Before tools` status line, not a lone reply.
  * The scan runs backwards so a long session stops at the newest marker, and a
  * marker from an earlier turn is ignored so a finished bar cannot bleed into
  * the next turn.
@@ -95,7 +116,10 @@ export function readEstimate(options: EstimateOptions): Estimate | undefined {
       const text = stringValue(item.text)
       if (text === undefined) continue
 
-      const percent = parseEstimate(text)
+      let percent = parseEstimate(text)
+      if (percent === undefined && item.type === "text" && toolFollows(content, partIndex)) {
+        percent = readMarker(text)?.percent
+      }
       if (percent === undefined) continue
 
       return { percent, messageID: stringValue(message.id), createdAt: created }
