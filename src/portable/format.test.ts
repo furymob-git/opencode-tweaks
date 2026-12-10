@@ -5,6 +5,7 @@ import {
   encodePortable,
   encodeRecovery,
   isSessionID,
+  legacyPortablePath,
   PORTABLE_FORMAT,
   PORTABLE_VERSION,
   type PortableTransfer,
@@ -39,6 +40,12 @@ describe("isSessionID", () => {
 describe("portablePath", () => {
   it("keeps the file under .opencode/portable", () => {
     expect(portablePath("work", "ses_test")).toBe(
+      join("work", ".opencode", "portable", "ses_test.portable"),
+    )
+  })
+
+  it("keeps the legacy JSON path for migration", () => {
+    expect(legacyPortablePath("work", "ses_test")).toBe(
       join("work", ".opencode", "portable", "ses_test.json"),
     )
   })

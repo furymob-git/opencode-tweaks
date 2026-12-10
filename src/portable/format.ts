@@ -7,6 +7,7 @@ import { join } from "node:path"
  */
 export const PORTABLE_FORMAT = "opencode-tweaks.portable"
 export const PORTABLE_VERSION = 1
+export const MIN_PASSWORD_LENGTH = 12
 
 const SESSION_ID = /^ses_[A-Za-z0-9_-]+$/
 
@@ -49,6 +50,8 @@ export interface PortableEntry {
   readonly size: number
   readonly path: string
   readonly status: "ok" | "invalid"
+  /** True when the file is encrypted and needs a password. */
+  readonly locked?: boolean
   readonly error?: string
 }
 
@@ -61,6 +64,12 @@ export function portableDirectory(root: string): string {
 }
 
 export function portablePath(root: string, sessionID: string): string {
+  if (!isSessionID(sessionID)) throw new Error(`Invalid session ID "${sessionID}"`)
+  return join(portableDirectory(root), `${sessionID}.portable`)
+}
+
+/** Version 1 stored plain JSON under a .json extension. Keep reading it. */
+export function legacyPortablePath(root: string, sessionID: string): string {
   if (!isSessionID(sessionID)) throw new Error(`Invalid session ID "${sessionID}"`)
   return join(portableDirectory(root), `${sessionID}.json`)
 }

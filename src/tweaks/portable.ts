@@ -56,6 +56,15 @@ export const portableTweak = defineTweak({
       default: true,
     },
     {
+      id: "keepUnlocked",
+      title: "Keep unlocked",
+      description:
+        "Remember an unlocked portable conversation until this OpenCode window closes. Turn this off to ask again for each operation.",
+      category: "Security",
+      kind: "boolean",
+      default: true,
+    },
+    {
       id: "marker",
       title: "Title marker",
       description:
