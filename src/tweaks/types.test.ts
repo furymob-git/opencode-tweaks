@@ -360,6 +360,7 @@ describe("progressTweak", () => {
       fallback: false,
       label: true,
       estimate: false,
+      updates: "replies",
       elapsed: true,
       animate: true,
       linger: "2500",
@@ -368,6 +369,11 @@ describe("progressTweak", () => {
     const mode = progressTweak.settings.find((setting) => setting.id === "mode")
     expect(mode?.kind).toBe("select")
     expect(mode?.values).toEqual(["command", "auto"])
+
+    const updates = progressTweak.settings.find((setting) => setting.id === "updates")
+    expect(updates?.kind).toBe("select")
+    expect(updates?.values).toEqual(["replies", "tools"])
+    expect(updates?.default).toBe("replies")
 
     const linger = progressTweak.settings.find((setting) => setting.id === "linger")
     expect(linger?.kind).toBe("select")

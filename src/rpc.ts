@@ -96,6 +96,7 @@ export const Progress = Rpc.define({
         properties: {
           estimate: { type: "boolean" },
           sessionID: { type: "string" },
+          updates: { type: "string", enum: ["replies", "tools"] },
         },
         required: ["estimate"],
         additionalProperties: false,

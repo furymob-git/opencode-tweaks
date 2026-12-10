@@ -8,11 +8,21 @@
  * space and whose title is the percentage. It renders as nothing, so the reply
  * stays clean, and the answer follows on the next line. Only visible replies
  * are requested: reasoning is hidden and models did not reliably format it.
- * A successful turn end is the completion signal, so the model never has to
- * announce 100.
+ * The tool variant adds a short visible status line before each tool call, so a
+ * long turn can update between replies. A successful turn end is the completion
+ * signal, so the model never has to announce 100.
  */
 export const PROGRESS_INSTRUCTION =
   'Prefix every visible reply with this exact hidden link on its own line: `[\u200B](\u200B "N")`, where N is your completion 0-99. It renders as nothing; put the reply on the next line, never the link alone.'
+
+export const PROGRESS_TOOL_INSTRUCTION =
+  'Prefix every visible reply with this exact hidden link on its own line: `[\u200B](\u200B "N")`, where N is your completion 0-99. It renders as nothing; put the reply on the next line, never the link alone. Before every tool call, write one short visible status line that starts with the same link, such as "Working".'
+
+export type ProgressUpdates = "replies" | "tools"
+
+function instructionFor(updates: ProgressUpdates): string {
+  return updates === "tools" ? PROGRESS_TOOL_INSTRUCTION : PROGRESS_INSTRUCTION
+}
 
 export interface FeedbackGate {
   /**
@@ -21,7 +31,7 @@ export interface FeedbackGate {
    */
   instruction(sessionID: string): string | undefined
   /** The server-side switch the TUI drives through RPC. */
-  configure(enabled: boolean, sessionID?: string): void
+  configure(enabled: boolean, sessionID?: string, updates?: ProgressUpdates): void
 }
 
 /**
@@ -31,12 +41,14 @@ export interface FeedbackGate {
  */
 export function createFeedbackGate(): FeedbackGate {
   let active: string | undefined
+  let updates: ProgressUpdates = "replies"
 
   return {
     instruction: (sessionID) =>
-      active !== undefined && active === sessionID ? PROGRESS_INSTRUCTION : undefined,
-    configure: (enabled, sessionID) => {
+      active !== undefined && active === sessionID ? instructionFor(updates) : undefined,
+    configure: (enabled, sessionID, nextUpdates = "replies") => {
       active = enabled ? sessionID : undefined
+      updates = nextUpdates === "tools" ? "tools" : "replies"
     },
   }
 }

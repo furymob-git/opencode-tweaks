@@ -110,6 +110,38 @@ describe("readEstimate", () => {
 
     expect(readEstimate({ messages, startedAt: 1_000 })).toBeUndefined()
   })
+
+  it("accepts a link-only status line before a tool call", () => {
+    const messages = [
+      {
+        id: "a",
+        type: "assistant",
+        time: { created: 1_000, completed: 1_001 },
+        content: [
+          { type: "text", text: `[\u200B](\u200B "42")` },
+          { type: "tool", name: "bash", state: { status: "running" } },
+        ],
+      },
+    ]
+
+    expect(readEstimate({ messages, startedAt: 1_000 })?.percent).toBe(42)
+  })
+
+  it("rejects a link-only part after the last tool call", () => {
+    const messages = [
+      {
+        id: "a",
+        type: "assistant",
+        time: { created: 1_000, completed: 1_001 },
+        content: [
+          { type: "tool", name: "bash", state: { status: "running" } },
+          { type: "text", text: `[\u200B](\u200B "42")` },
+        ],
+      },
+    ]
+
+    expect(readEstimate({ messages, startedAt: 1_000 })).toBeUndefined()
+  })
 })
 
 describe("estimateSummary", () => {

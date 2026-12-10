@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
-import { createFeedbackGate } from "./progress/feedback"
+import { createFeedbackGate, type ProgressUpdates } from "./progress/feedback"
 import { readQuotas } from "./quota/service"
 import { Portable, Progress, Quota } from "./rpc"
 
@@ -23,8 +23,12 @@ export default Plugin.define({
 
     const progress = await context.rpc.register(Progress, {
       configure: async (input) => {
-        const { estimate, sessionID } = input as { estimate?: boolean; sessionID?: string }
-        feedback.configure(estimate === true, sessionID)
+        const { estimate, sessionID, updates } = input as {
+          estimate?: boolean
+          sessionID?: string
+          updates?: ProgressUpdates
+        }
+        feedback.configure(estimate === true, sessionID, updates)
         return { ok: true }
       },
     })
