@@ -80,8 +80,9 @@ export function parseEstimate(text: string): number | undefined {
  * The last hidden link written in the current turn, before the revert
  * boundary. Visible replies are the requested source; a marker found in a
  * reasoning part is accepted as a fallback, since some models put it there.
- * A text part that is only the link still counts when a tool call follows in
- * the same message: that is the `Before tools` status line, not a lone reply.
+ * A text or reasoning part that is only the link still counts when a tool call
+ * follows in the same message: that is the `Before tools` status line, not a
+ * lone reply.
  * The scan runs backwards so a long session stops at the newest marker, and a
  * marker from an earlier turn is ignored so a finished bar cannot bleed into
  * the next turn.
@@ -117,7 +118,7 @@ export function readEstimate(options: EstimateOptions): Estimate | undefined {
       if (text === undefined) continue
 
       let percent = parseEstimate(text)
-      if (percent === undefined && item.type === "text" && toolFollows(content, partIndex)) {
+      if (percent === undefined && toolFollows(content, partIndex)) {
         percent = readMarker(text)?.percent
       }
       if (percent === undefined) continue

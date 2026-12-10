@@ -127,6 +127,22 @@ describe("readEstimate", () => {
     expect(readEstimate({ messages, startedAt: 1_000 })?.percent).toBe(42)
   })
 
+  it("accepts a link-only reasoning step before a tool call", () => {
+    const messages = [
+      {
+        id: "a",
+        type: "assistant",
+        time: { created: 1_000, completed: 1_001 },
+        content: [
+          { type: "reasoning", text: `[\u200B](\u200B "42")` },
+          { type: "tool", name: "bash", state: { status: "running" } },
+        ],
+      },
+    ]
+
+    expect(readEstimate({ messages, startedAt: 1_000 })?.percent).toBe(42)
+  })
+
   it("rejects a link-only part after the last tool call", () => {
     const messages = [
       {
