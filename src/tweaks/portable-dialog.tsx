@@ -53,6 +53,7 @@ function buildOptions(
 
   if (current) {
     const session = context.data.session.get(current)
+    const copy = portable.copyOf(current)
     options.push({
       title: session?.title?.trim() || "This conversation",
       value: `current:${current}`,
@@ -61,7 +62,9 @@ function buildOptions(
         ? currentRow.entry.locked && !portable.isUnlocked(current)
           ? "locked"
           : "manage"
-        : "make portable",
+        : copy
+          ? "open copy"
+          : "make portable",
     })
   }
 
@@ -124,8 +127,34 @@ async function activate(
     const id = value.slice("current:".length)
     const row = scan.rows.find((item) => item.entry.sessionID === id)
     if (row) {
-      await manage(context, portable, row)
-      return "continue"
+      return manage(context, portable, row)
+    }
+
+    // The local conversation stays when it becomes portable. Running
+    // `/portable` on it again opens its copy instead of forking a second one.
+    const copy = portable.copyOf(id)
+    if (copy) {
+      const copyRow = scan.rows.find((item) => item.entry.sessionID === copy)
+      if (!context.data.session.get(copy)) {
+        await context.data.session.sync(copy).catch(() => {})
+      }
+      if (!context.data.session.get(copy) && copyRow) {
+        if (copyRow.status === "invalid") {
+          await context.ui.dialog.alert({
+            title: "Portable file",
+            message: copyRow.entry.error ?? "The portable file is not valid.",
+          })
+          return "continue"
+        }
+        const copyPassword = await ensureUnlocked(context, portable, copyRow)
+        if (copyRow.entry.locked && !portable.isUnlocked(copy) && copyPassword === undefined) {
+          return "continue"
+        }
+        await portable.importEntry(copyRow, copyPassword)
+      }
+      portable.open(copy)
+      toast(context, "info", "This conversation already has a portable copy.")
+      return "close"
     }
 
     const protect = await context.ui.dialog.confirm({
@@ -151,10 +180,10 @@ async function activate(
       "success",
       result.warning ??
         (password
-          ? "This conversation is portable and encrypted."
-          : "This conversation is portable."),
+          ? "This conversation now has a portable copy, encrypted."
+          : "This conversation now has a portable copy."),
     )
-    return "continue"
+    return "close"
   }
 
   if (!value.startsWith("entry:")) return "continue"
@@ -216,27 +245,29 @@ async function activate(
 async function manage(
   context: Context,
   portable: PortableController,
-  row: PortableRow,
-): Promise<void> {
-  if (row.status === "invalid") {
+  initial: PortableRow,
+): Promise<"continue" | "close"> {
+  if (initial.status === "invalid") {
     await context.ui.dialog.alert({
       title: "Portable file",
-      message: row.entry.error ?? "The portable file is not valid.",
+      message: initial.entry.error ?? "The portable file is not valid.",
     })
-    return
+    return "continue"
   }
 
+  let row = initial
   const id = row.entry.sessionID
   let locked = row.entry.locked === true
-  const keepUnlocked = portable.keepsUnlocked()
+  const remembersPassword = portable.remembersPassword()
 
   while (true) {
     const unlocked = portable.isUnlocked(id)
+    const hasLocal = await portable.hasLocal(row)
     const action = await context.ui.dialog.select({
       title: "Manage this conversation",
       options: [
         // Lock and Unlock only mean something when the password can stay cached.
-        ...(locked && keepUnlocked
+        ...(locked && remembersPassword
           ? [
               unlocked
                 ? {
@@ -244,7 +275,7 @@ async function manage(
                     value: "lock",
                     category: "Password",
                     footer: "forget",
-                    description: "Forget it in this window.",
+                    description: "Forget it in this window and in the vault.",
                   }
                 : {
                     title: "Unlock",
@@ -281,15 +312,35 @@ async function manage(
           description: "Rewrite the repository file.",
         },
         {
+          title: hasLocal ? "Make local again" : "Delete portable copy",
+          value: "local",
+          category: "Sync",
+          footer: hasLocal ? "local" : "delete",
+          description: hasLocal
+            ? "Replace the local conversation with this one, then delete this copy."
+            : "Delete this copy. A recovery file is written first.",
+        },
+        ...(hasLocal
+          ? []
+          : [
+              {
+                title: "Keep a local copy",
+                value: "localcopy",
+                category: "Sync",
+                footer: "copy",
+                description: "Fork this conversation into a local copy before deleting it.",
+              },
+            ]),
+        {
           title: "Stop syncing",
           value: "stop",
           category: "Sync",
           footer: "remove",
-          description: "Delete the file. Keep the conversation.",
+          description: "Delete the file. Keep this conversation as local.",
         },
       ],
     })
-    if (action === undefined) return
+    if (action === undefined) return "continue"
 
     if (action === "save") {
       const password = await ensureUnlocked(context, portable, row, locked)
@@ -297,13 +348,13 @@ async function manage(
 
       const result = await portable.push(row, false, password)
       toast(context, "success", result.warning ?? "The repository file was updated.")
-      return
+      return "continue"
     }
 
     if (action === "unlock") {
       const password = await ensureUnlocked(context, portable, row, locked)
       if (password !== undefined) {
-        toast(context, "success", "The portable file is unlocked for this window.")
+        toast(context, "success", "The portable file is unlocked.")
       }
       continue
     }
@@ -311,21 +362,48 @@ async function manage(
     if (action === "lock") {
       // Explicit, so it forgets the password even when Keep unlocked is on.
       portable.forget(id)
-      toast(context, "info", "The password is forgotten for this OpenCode window.")
+      toast(context, "info", "The password is forgotten for this OpenCode window and the vault.")
       continue
+    }
+
+    if (action === "localcopy") {
+      const result = await portable.keepLocal(row)
+      if (result.sessionID) row = { ...row, originID: result.sessionID }
+      toast(context, "success", result.warning ?? "A local copy is now in the session list.")
+      continue
+    }
+
+    if (action === "local") {
+      const take = await context.ui.dialog.confirm({
+        title: hasLocal ? "Make local again?" : "Delete portable copy?",
+        message: hasLocal
+          ? "The local conversation is replaced by this copy. The portable file and this tab are removed."
+          : "This portable copy is deleted and its tab is closed. A recovery file is written first.",
+        label: { confirm: hasLocal ? "Make local" : "Delete", cancel: "Cancel" },
+      })
+      if (!take) continue
+
+      const result = await portable.makeLocal(row)
+      toast(
+        context,
+        result.warning ? "warning" : "success",
+        result.warning ?? "The conversation is local again.",
+      )
+      return "close"
     }
 
     if (action === "stop") {
       const stop = await context.ui.dialog.confirm({
         title: "Stop syncing?",
-        message: "The repository file is removed. The conversation stays on this PC.",
+        message:
+          "The repository file is removed. This conversation stays on this PC as a local one.",
         label: { confirm: "Stop syncing", cancel: "Keep" },
       })
       if (!stop) continue
 
-      await portable.unmake(row)
-      toast(context, "success", "This conversation is no longer portable.")
-      return
+      const result = await portable.unmake(row)
+      toast(context, "success", result.warning ?? "This conversation is no longer portable.")
+      return "continue"
     }
 
     const current = await ensureUnlocked(context, portable, row, locked)
@@ -415,11 +493,17 @@ async function ensureUnlocked(
   locked = row.entry.locked === true,
 ): Promise<string | undefined> {
   const id = row.entry.sessionID
-  if (!locked || portable.isUnlocked(id)) return undefined
+  if (!locked) return undefined
+
+  // A password stored by this PC is used without a prompt, including after a
+  // restart when the Windows vault is on.
+  const known = await portable.password(row)
+  if (known) return known
+  if (portable.isUnlocked(id)) return undefined
 
   const password = await askPassword(context, {
     title: "Unlock portable conversation",
-    description: "Enter its password. It stays in memory for this TUI.",
+    description: "Enter its password. It stays available until you lock it.",
   })
   if (!password) return undefined
 

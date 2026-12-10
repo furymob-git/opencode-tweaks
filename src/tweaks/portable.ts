@@ -1,9 +1,9 @@
 import { defineTweak, type TweakSetting } from "./types"
 
 /**
- * A portable conversation is one JSON file in the workspace, kept in the
- * repository so another PC can import it. The file is the marker: removing it
- * stops the sync and leaves the conversation on this PC.
+ * A portable conversation is one binary file in the workspace, kept in the
+ * repository so another PC can import it. The portable session is a copy of a
+ * local conversation; removing the file stops the sync.
  */
 export const portableTweak = defineTweak({
   id: "portable",
@@ -23,7 +23,7 @@ export const portableTweak = defineTweak({
       id: "startup",
       title: "Startup sync",
       description:
-        "Import portable conversations that are missing on this PC and export local changes when the TUI starts.",
+        "Import portable conversations that are missing on this PC, update copies whose file moved on, and export local changes when the TUI starts.",
       category: "General",
       kind: "boolean",
       default: true,
@@ -33,6 +33,15 @@ export const portableTweak = defineTweak({
       title: "Auto export",
       description:
         "Rewrite a portable conversation's file whenever a turn stops, including errors and interruptions, so the repository copy follows the conversation.",
+      category: "General",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "autoUpdate",
+      title: "Auto update",
+      description:
+        "When the repository file is newer than this PC's copy, replace the local copy automatically when the conversation opens. A recovery file is written first.",
       category: "General",
       kind: "boolean",
       default: true,
@@ -59,7 +68,16 @@ export const portableTweak = defineTweak({
       id: "keepUnlocked",
       title: "Keep unlocked",
       description:
-        "Remember an unlocked portable conversation until this OpenCode window closes. Turn this off to ask again for each operation.",
+        "Keep an unlocked portable conversation in memory until this OpenCode window closes. With Remember password, it can also survive a restart.",
+      category: "Security",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "vault",
+      title: "Remember password",
+      description:
+        "Store portable passwords in the Windows Credential Manager so Auto export and Auto update work after a restart. The repository never holds them.",
       category: "Security",
       kind: "boolean",
       default: true,

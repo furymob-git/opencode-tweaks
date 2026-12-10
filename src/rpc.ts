@@ -259,6 +259,75 @@ export const Portable = Rpc.define({
         additionalProperties: false,
       } as const,
     },
+    vaultAvailable: {
+      input: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          available: { type: "boolean" },
+        },
+        required: ["available"],
+        additionalProperties: false,
+      } as const,
+    },
+    vaultGet: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          password: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+    },
+    vaultSet: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          password: { type: "string" },
+        },
+        required: ["sessionID", "password"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          stored: { type: "boolean" },
+        },
+        required: ["stored"],
+        additionalProperties: false,
+      } as const,
+    },
+    vaultRemove: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          removed: { type: "boolean" },
+        },
+        required: ["removed"],
+        additionalProperties: false,
+      } as const,
+    },
     cleanup: {
       input: {
         type: "object",
