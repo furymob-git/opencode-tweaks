@@ -48,15 +48,15 @@ export function springStep(spring: Spring, target: number, deltaTime: number): b
 }
 
 /** Native glow geometry: a radius-6 highlight sweeping the filled span. */
-export function railGlowCenter(pulse: number, filled: number): number {
-  const span = Math.max(1, filled + RAIL_GLOW_RADIUS * 2)
-  return (pulse % 1) * span - RAIL_GLOW_RADIUS
+export function railGlowCenter(pulse: number, filled: number, radius = RAIL_GLOW_RADIUS): number {
+  const span = Math.max(1, filled + radius * 2)
+  return (pulse % 1) * span - radius
 }
 
-export function railGlowLevel(index: number, center: number): number {
+export function railGlowLevel(index: number, center: number, radius = RAIL_GLOW_RADIUS): number {
   const distance = Math.abs(index - center)
-  if (distance >= RAIL_GLOW_RADIUS) return 0
-  return (1 - distance / RAIL_GLOW_RADIUS) ** 2
+  if (distance >= radius) return 0
+  return (1 - distance / radius) ** 2
 }
 
 /** The 32-step palette lookup the footer uses for the rail, mirrored here. */
@@ -68,8 +68,8 @@ export function railBrightness(level: number): number {
  * The footer crosses its 30-cell rail in 900 ms. A wider rail keeps the same
  * cell speed by stretching the period, so the highlight never turns into a blur.
  */
-export function railTravelPeriod(width: number): number {
-  const cells = Math.max(1, width + RAIL_GLOW_RADIUS * 2)
+export function railTravelPeriod(width: number, radius = RAIL_GLOW_RADIUS): number {
+  const cells = Math.max(1, width + radius * 2)
   return Math.max(RAIL_PULSE_MS, (cells / (30 + RAIL_GLOW_RADIUS * 2)) * RAIL_PULSE_MS)
 }
 

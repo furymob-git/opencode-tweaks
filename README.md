@@ -328,12 +328,14 @@ context. `Replies only` adds no chatter.
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
 rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels along the filled part at the footer's
-cell speed, and a 420 ms wash to the success color at the end. Turning it off snaps the fill, drops the glow, and keeps
-the track static. The bar takes the active agent's configured six-digit `color`; without one, Plan uses the warning
-amber and every other agent uses the theme accent. When the turn ends, the completed or stopped state stays for 2.5
-seconds by default and then the strip disappears. `Keep after completion` changes that hold to 1.5 seconds, 5 seconds,
-or `Never`; `Never` keeps the finished bar until the next turn starts, and that turn hides it again unless `/progress`
-is armed or `Every turn` would show it. `Enabled` removes the strip and the command.
+cell speed, and a 420 ms wash to the success color at the end. The strip widens that glow by four cells, two on each
+side, so the sweep reads at a glance. Turning it off snaps the fill, drops the glow, and keeps the track static. The bar
+takes the active agent's configured six-digit `color`; without one, it uses the same categorical palette as the agent
+label and prompt border, so the strip changes hue with the agent instead of approximating it. When the turn ends, the
+completed or stopped state stays for 2.5 seconds by default and then the strip disappears. `Keep after completion`
+changes that hold to 1.5 seconds, 5 seconds, or `Never`; `Never` keeps the finished bar until the next turn starts, and
+that turn hides it again unless `/progress` is armed or `Every turn` would show it. `Enabled` removes the strip and the
+command.
 
 A plan written during the current turn takes priority over an estimate. An older plan that still has open work follows the
 estimate, so a fresh percentage is not hidden by a stale list. The bar counts completed todos, leaves cancelled ones

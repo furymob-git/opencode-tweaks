@@ -85,6 +85,14 @@ describe("rail glow", () => {
     expect(railGlowLevel(26, 20)).toBe(0)
   })
 
+  it("widens the glow when given a larger radius", () => {
+    expect(railGlowCenter(0, 10, 8)).toBe(-8)
+    expect(railGlowLevel(24, 20, 8)).toBeCloseTo(0.25)
+    expect(railGlowLevel(12, 20, 8)).toBe(0)
+    expect(railGlowLevel(28, 20, 8)).toBe(0)
+    expect(railTravelPeriod(30, 8)).toBeGreaterThan(railTravelPeriod(30, 6))
+  })
+
   it("quantizes brightness to the footer's 32-step palette", () => {
     expect(railBrightness(0)).toBe(0)
     expect(railBrightness(1)).toBe(1)
