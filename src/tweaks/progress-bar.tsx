@@ -11,13 +11,20 @@ import {
 import { extend } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from "solid-js"
 import {
-  FILL_DURATION,
-  fillAt,
+  clamp,
+  completionAt,
+  createSpring,
   fillCells,
-  intensityAt,
-  SWEEP_HEAD,
-  SWEEP_TAIL,
-  sweepFronts,
+  RAIL_COMPLETION_MS,
+  RAIL_FPS,
+  RAIL_GLOW_RADIUS,
+  railBrightness,
+  railGlowCenter,
+  railGlowLevel,
+  railTravelPeriod,
+  type Spring,
+  springAtRest,
+  springStep,
 } from "../progress/animation"
 import {
   activityLabel,
@@ -33,11 +40,12 @@ import { progressSetting, progressTweak } from "./progress"
 import type { ProgressController } from "./progress-sync"
 import type { SettingsStore } from "./settings"
 
-const BAR_FPS = 20
-const SHIMMER_STRENGTH = 0.14
-const INDETERMINATE_STRENGTH = 0.2
+// The update footer runs on the renderer's full 60 fps clock with a 32 ms cap,
+// so the spring integrates the same way here.
+const BAR_FPS = RAIL_FPS
 const FILL_GLYPH = "━"
-const TRACK_GLYPH = "─"
+const TRACK_GLYPH = "·"
+const GLOW_FLOOR = 1 / 32
 
 type ProgressBarOptions = RenderableOptions<ProgressBarRenderable> & {
   fraction?: number
@@ -49,25 +57,25 @@ type ProgressBarOptions = RenderableOptions<ProgressBarRenderable> & {
   fillColor?: ColorInput
   activeColor?: ColorInput
   trackColor?: ColorInput
-  shimmerColor?: ColorInput
   successColor?: ColorInput
   errorColor?: ColorInput
   backgroundColor?: ColorInput
 }
 
 /**
- * A one-cell-tall progress line drawn from the same block characters as the
- * quota bars. The sweep is the geometry OpenCode uses for its tab pulse:
- * two soft fronts on the shared animation clock, only while this node is
- * visible. It is deliberately not a Solid re-render at 20 fps.
+ * The rail from OpenCode's update footer, drawn cell by cell. The fill follows
+ * a critically damped spring, a radius-6 highlight travels along the filled
+ * part every 900 ms, and completion washes the whole rail into the success
+ * color over 420 ms. Like the footer, it ticks only while something moves; it
+ * is not a Solid re-render.
  */
 export class ProgressBarRenderable extends Renderable {
-  private _fraction: number
-  private _displayed: number
-  private _from: number
-  private _fillClock = 0
-  private _fillAnimating = false
-  private _shimmerClock = 0
+  private _target: number
+  private _spring: Spring
+  private _fillMoving = false
+  private _glowClock = 0
+  private _completionClock = 0
+  private _completionAnimating = false
   private _active: boolean
   private _indeterminate: boolean
   private _complete: boolean
@@ -76,7 +84,6 @@ export class ProgressBarRenderable extends Renderable {
   private _fillColor: RGBA
   private _activeColor: RGBA
   private _trackColor: RGBA
-  private _shimmerColor: RGBA
   private _successColor: RGBA
   private _errorColor: RGBA
   private _background: RGBA
@@ -85,9 +92,8 @@ export class ProgressBarRenderable extends Renderable {
   constructor(ctx: RenderContext, options: ProgressBarOptions = {}) {
     super(ctx, { ...options, height: 1 })
 
-    this._fraction = clamp(options.fraction ?? 0)
-    this._displayed = this._fraction
-    this._from = this._displayed
+    this._target = clamp(options.fraction ?? 0)
+    this._spring = createSpring(this._target)
     this._active = options.active ?? false
     this._indeterminate = options.indeterminate ?? false
     this._complete = options.complete ?? false
@@ -97,49 +103,54 @@ export class ProgressBarRenderable extends Renderable {
     this._fillColor = parseColor(options.fillColor ?? RGBA.defaultForeground())
     this._activeColor = parseColor(options.activeColor ?? this._fillColor)
     this._trackColor = parseColor(options.trackColor ?? this._fillColor)
-    this._shimmerColor = parseColor(options.shimmerColor ?? this._fillColor)
     this._successColor = parseColor(options.successColor ?? this._fillColor)
     this._errorColor = parseColor(options.errorColor ?? this._fillColor)
     this._background = parseColor(options.backgroundColor ?? RGBA.defaultBackground())
 
+    if (this._complete) this._completionClock = this._animations ? 0 : RAIL_COMPLETION_MS
+    this._completionAnimating = this._complete && this._animations && !this._stopped
     this.syncAnimation()
   }
 
   set fraction(value: number) {
     const next = clamp(value)
-    if (next === this._fraction) return
+    if (next === this._target) return
 
-    this._fraction = next
-    this._from = this._displayed
-    this._fillClock = 0
-    this._fillAnimating = this._animations && Math.abs(next - this._displayed) > 0.001
-    if (!this._animations) this._displayed = next
+    this._target = next
+    if (!this._animations) {
+      this._spring.value = next
+      this._spring.velocity = 0
+    }
     this.changed()
   }
 
   set active(value: boolean) {
     if (value === this._active) return
     this._active = value
-    if (value) this._shimmerClock = 0
+    if (value) this._glowClock = 0
     this.changed()
   }
 
   set indeterminate(value: boolean) {
     if (value === this._indeterminate) return
     this._indeterminate = value
-    if (value) this._shimmerClock = 0
+    if (value) this._glowClock = 0
     this.changed()
   }
 
   set complete(value: boolean) {
     if (value === this._complete) return
     this._complete = value
+    this._completionClock = 0
+    this._completionAnimating = value && this._animations && !this._stopped
+    if (!this._animations) this._completionClock = value ? RAIL_COMPLETION_MS : 0
     this.changed()
   }
 
   set stopped(value: boolean) {
     if (value === this._stopped) return
     this._stopped = value
+    if (value) this._completionAnimating = false
     this.changed()
   }
 
@@ -147,10 +158,14 @@ export class ProgressBarRenderable extends Renderable {
     if (value === this._animations) return
     this._animations = value
     if (!value) {
-      this._displayed = this._fraction
-      this._fillAnimating = false
-      this._fillClock = 0
-      this._shimmerClock = 0
+      this._spring.value = this._target
+      this._spring.velocity = 0
+      this._completionAnimating = false
+      this._completionClock = this._complete ? RAIL_COMPLETION_MS : 0
+      this._glowClock = 0
+    } else {
+      this._completionClock = 0
+      this._completionAnimating = this._complete && !this._stopped
     }
     this.changed()
   }
@@ -165,10 +180,6 @@ export class ProgressBarRenderable extends Renderable {
 
   set trackColor(value: ColorInput) {
     this.setColor("_trackColor", value)
-  }
-
-  set shimmerColor(value: ColorInput) {
-    this.setColor("_shimmerColor", value)
   }
 
   set successColor(value: ColorInput) {
@@ -188,7 +199,6 @@ export class ProgressBarRenderable extends Renderable {
       | "_fillColor"
       | "_activeColor"
       | "_trackColor"
-      | "_shimmerColor"
       | "_successColor"
       | "_errorColor"
       | "_background",
@@ -206,25 +216,28 @@ export class ProgressBarRenderable extends Renderable {
   }
 
   private syncAnimation(): void {
+    this._fillMoving = this._animations && !springAtRest(this._spring, this._target)
     const animating =
-      this._animations && (this._active || this._indeterminate || this._fillAnimating)
+      this._animations &&
+      (this._active || this._indeterminate || this._fillMoving || this._completionAnimating)
     const fps = animating ? BAR_FPS : undefined
     if (this.animationFps !== fps) this.animationFps = fps
   }
 
   protected override onAnimationTick(deltaTime: number, _ticks: number, _time: number): void {
-    if (this._fillAnimating) {
-      this._fillClock += deltaTime
-      const progress = Math.min(1, this._fillClock / FILL_DURATION)
-      this._displayed = fillAt(this._from, this._fraction, this._fillClock)
-      if (progress >= 1) {
-        this._displayed = this._fraction
-        this._fillAnimating = false
-        this.syncAnimation()
-      }
+    if (this._fillMoving) springStep(this._spring, this._target, deltaTime)
+
+    if (this._active || this._indeterminate) this._glowClock += deltaTime
+
+    if (this._completionAnimating) {
+      this._completionClock = Math.min(
+        RAIL_COMPLETION_MS,
+        this._completionClock + Math.max(0, deltaTime),
+      )
+      if (this._completionClock >= RAIL_COMPLETION_MS) this._completionAnimating = false
     }
 
-    if (this._active || this._indeterminate) this._shimmerClock += deltaTime
+    this.syncAnimation()
     this.requestRender()
   }
 
@@ -247,60 +260,87 @@ export class ProgressBarRenderable extends Renderable {
     const background = this._background
 
     if (this._indeterminate) {
-      const fronts = sweepFronts(this._shimmerClock, width)
+      this.drawScanner(buffer, width, x, y, background)
+      return
+    }
+
+    const filled = fillCells(this._spring.value, width)
+    if (this._active && !this._complete && !this._stopped && filled === 0) {
+      this.drawScanner(buffer, width, x, y, background)
+      return
+    }
+
+    const completion = this._complete ? completionAt(this._completionClock) : 0
+    const glowing = this._active && !this._complete && !this._stopped && this._animations
+    const period = railTravelPeriod(Math.max(1, filled))
+    const center = glowing
+      ? railGlowCenter((this._glowClock % period) / period, filled)
+      : -RAIL_GLOW_RADIUS
+
+    for (let index = 0; index < width; index++) {
+      const onFill = index < filled
+      const level = glowing && onFill ? railBrightness(railGlowLevel(index, center)) : 0
+      let glyph = onFill ? FILL_GLYPH : TRACK_GLYPH
+      let color = onFill
+        ? level > 0
+          ? this.blend(this._fillColor, this._activeColor, level)
+          : this._fillColor
+        : this._trackColor
+
+      if (this._stopped && onFill) color = this._errorColor
+
+      if (this._complete) {
+        glyph = FILL_GLYPH
+        color = this.blend(color, this._successColor, completion)
+      }
+
+      buffer.setCell(x + index, y, glyph, color, background)
+    }
+  }
+
+  /** No plan: the same glow, scanning a full-width empty rail. */
+  private drawScanner(
+    buffer: OptimizedBuffer,
+    width: number,
+    x: number,
+    y: number,
+    background: RGBA,
+  ): void {
+    if (!this._animations) {
+      const start = Math.floor(width * 0.35)
+      const end = Math.max(start + 1, Math.ceil(width * 0.65))
       for (let index = 0; index < width; index++) {
-        const intensity = Math.max(
-          intensityAt(index, fronts[0], SWEEP_HEAD, SWEEP_TAIL),
-          intensityAt(index, fronts[1], SWEEP_HEAD, SWEEP_TAIL),
+        const onFill = index >= start && index < end
+        buffer.setCell(
+          x + index,
+          y,
+          onFill ? FILL_GLYPH : TRACK_GLYPH,
+          onFill ? this._fillColor : this._trackColor,
+          background,
         )
-        if (intensity <= 0.03) {
-          buffer.setCell(x + index, y, TRACK_GLYPH, this._trackColor, background)
-          continue
-        }
-        const color = this.blend(
-          this._fillColor,
-          this._shimmerColor,
-          intensity * INDETERMINATE_STRENGTH,
-        )
-        buffer.setCell(x + index, y, FILL_GLYPH, color, background)
       }
       return
     }
 
-    const filled = fillCells(this._displayed, width)
-    const fronts =
-      this._active && !this._complete && !this._stopped
-        ? sweepFronts(this._shimmerClock, width)
-        : undefined
+    const period = railTravelPeriod(width)
+    const phase = (this._glowClock % period) / period
+    const center = phase * (width + RAIL_GLOW_RADIUS * 2) - RAIL_GLOW_RADIUS
 
     for (let index = 0; index < width; index++) {
-      const onFill = index < filled
-      let color = onFill
-        ? this._complete
-          ? this._successColor
-          : this._stopped
-            ? this._errorColor
-            : this._fillColor
-        : this._trackColor
-
-      if (fronts) {
-        const intensity = Math.max(
-          intensityAt(index, fronts[0], SWEEP_HEAD, SWEEP_TAIL),
-          intensityAt(index, fronts[1], SWEEP_HEAD, SWEEP_TAIL),
-        )
-        if (intensity > 0.01) {
-          color = this.blend(color, this._shimmerColor, intensity * SHIMMER_STRENGTH)
-        }
-        if (onFill && this._active && index === filled - 1) color = this._activeColor
+      const level = railBrightness(railGlowLevel(index, center))
+      if (level < GLOW_FLOOR) {
+        buffer.setCell(x + index, y, TRACK_GLYPH, this._trackColor, background)
+        continue
       }
-
-      buffer.setCell(x + index, y, onFill ? FILL_GLYPH : TRACK_GLYPH, color, background)
+      buffer.setCell(
+        x + index,
+        y,
+        FILL_GLYPH,
+        this.blend(this._fillColor, this._activeColor, level),
+        background,
+      )
     }
   }
-}
-
-function clamp(value: number): number {
-  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
 }
 
 declare module "@opentui/solid" {
@@ -547,7 +587,6 @@ export function ProgressStrip(props: {
           fillColor={theme().text.feedback.info.base}
           activeColor={theme().text.base}
           trackColor={theme().text.muted}
-          shimmerColor={theme().text.base}
           successColor={theme().text.feedback.success.base}
           errorColor={theme().text.feedback.error.base}
           backgroundColor={theme().background.base}

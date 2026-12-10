@@ -300,9 +300,10 @@ decides whether `Every turn` also shows the activity line when no plan exists; `
 armed turn.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
-asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` uses the same shimmer geometry
-as OpenCode's tab pulse on the shared animation clock; turning it off snaps the fill and stops the sweep. `Enabled`
-removes the strip and the command.
+asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
+rail: a spring-glided `━` fill over a `·` track, a radius-6 glow that travels along the filled part at the footer's
+cell speed, and a 420 ms wash to the success color at the end. Turning it off snaps the fill, drops the glow, and keeps
+the track static. `Enabled` removes the strip and the command.
 
 The bar counts completed todos, leaves cancelled ones out, and ignores a finished plan from a previous turn. A plan
 written during the current turn is always used, even when the agent writes it at the end.
@@ -408,7 +409,7 @@ src/
     vault.ts        Windows Credential Manager password storage
   progress/
     plan.ts         todowrite plan selection and display text
-    animation.ts    sweep geometry and eased fill
+    animation.ts    update-rail spring, glow, and fill geometry
     stats.ts        local progress counters
   info/
     summary.ts      project and portable totals
