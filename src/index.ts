@@ -26,20 +26,41 @@ export default Plugin.define({
         }
       },
       read: async (input) => {
-        const { sessionID } = input as { sessionID: string }
-        const result = await portable.read(sessionID)
+        const { sessionID, password } = input as { sessionID: string; password?: string }
+        const result = await portable.read(sessionID, password)
         // The JSON Schema types the transfer generically; the store has
         // already validated the shape it returns.
         return result as never
       },
+      verify: async (input) => {
+        const { sessionID, password } = input as { sessionID: string; password?: string }
+        return { ok: await portable.verify(sessionID, password) }
+      },
       write: async (input) => {
-        const { data, force, createOnly, expectedUpdatedAt } = input as {
+        const { data, force, createOnly, expectedUpdatedAt, anonymize, password } = input as {
           data: PortableTransfer
           force?: boolean
           createOnly?: boolean
           expectedUpdatedAt?: number
+          anonymize?: boolean
+          password?: string
         }
-        return portable.write(data, { force, createOnly, expectedUpdatedAt })
+        return portable.write(data, {
+          force,
+          createOnly,
+          expectedUpdatedAt,
+          anonymize,
+          password,
+        })
+      },
+      rekey: async (input) => {
+        const { sessionID, currentPassword, nextPassword, anonymize } = input as {
+          sessionID: string
+          currentPassword?: string
+          nextPassword?: string
+          anonymize?: boolean
+        }
+        return portable.rekey(sessionID, currentPassword, nextPassword, { anonymize })
       },
       remove: async (input) => {
         const { sessionID, expectedUpdatedAt } = input as {

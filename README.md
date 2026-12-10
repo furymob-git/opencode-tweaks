@@ -284,14 +284,17 @@ started in.
 ### Portable conversations
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row acts on the current
-conversation: `make portable` exports it to `.opencode/portable/<sessionID>.json`, and `stop syncing` removes the file
-and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
-`synced`, `push`, `update`, `conflict`, `pull`, or `broken`.
+conversation: `make portable` exports it to `.opencode/portable/<sessionID>.portable`, and `stop syncing` removes the
+file and leaves the conversation on this PC. The `Pinned` section lists every portable conversation with its state:
+`synced`, `push`, `update`, `conflict`, `pull`, `locked`, or `broken`.
 
 Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
 opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
 move it between machines. The plugin does not run git itself: it writes and reads the file, and you decide when to
 commit and push.
+
+The `.portable` file is a compact binary container: the transcript is Brotli-compressed, which turns a long conversation
+into a few megabytes. Version 1 `.json` files are still readable, and a normal export rewrites them in the new format.
 
 At startup, conversations present in the repository but not on this PC are imported, and local changes that did not
 reach a file before the last shutdown are exported. When a portable conversation goes idle, its file is exported again,
@@ -300,9 +303,18 @@ machine's work. A conflict offers `Keep local`, `Take repository`, and `Keep bot
 conversation and then takes the repository version, so neither side is lost. Replacing the current conversation or a
 running one is refused, and a recovery copy is written before a replacement starts.
 
-The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
-data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
-and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
+`Set password` encrypts a portable file. The password is never written to disk: it derives an AES-256-GCM key through
+scrypt, and the file header is authenticated too. Once a password is entered for a conversation, it stays in memory
+until this OpenCode window closes. `Lock now` forgets it immediately, and turning `Keep unlocked` off asks again for
+each operation. There is no recovery key, so a lost password means a lost file; use a long passphrase of at least 12
+characters. A locked file shows only as `Locked portable` until it is unlocked.
+
+The file is a full session transcript, including tool output and file contents. Exports replace the workspace and home
+directories with `<workspace>` and `~` by default, so they carry no username or machine-specific location; prompt text
+stays as written. `Anonymize paths` turns this off. Turn `Sanitize` on to redact sensitive data before writing, or keep
+the repository private. `Startup sync` and `Auto export` control the two automatic steps, and `Keep in tabs` controls
+the tab placement. `Title marker` prefixes portable conversation titles with a diamond in tabs and session lists; it is
+display-only and never reaches the file. `Enabled` removes the command, the startup sync, and the idle export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.
@@ -332,7 +344,9 @@ src/
   spend/
     report.ts       window bounds, sums, and per-model split
   portable/
-    format.ts       portable file format, paths, and validation
+    format.ts       legacy JSON format, paths, and validation
+    container.ts    Brotli container and AES-256-GCM encryption
+    anonymize.ts    workspace and home path replacement
     sync.ts         sync decision between the file and the local session
     store.ts        scan, temporary-file writes, and recovery files
   usage/
@@ -358,6 +372,8 @@ src/
     portable.ts     portable tweak definition
     portable-sync.ts import, export, conflicts, and tab placement
     portable-dialog.tsx /portable list and conflict resolution
+    portable-title.ts title marker helpers
+    password-dialog.tsx masked password prompt
     tokens.ts       token tweak definition
     cost.ts         cost tweak definition
     model.ts        model tweak definition

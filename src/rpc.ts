@@ -92,6 +92,7 @@ const portableEntrySchema = {
     size: { type: "number" },
     path: { type: "string" },
     status: { type: "string", enum: ["ok", "invalid"] },
+    locked: { type: "boolean" },
     error: { type: "string" },
   },
   required: ["sessionID", "title", "updatedAt", "size", "path", "status"],
@@ -143,6 +144,7 @@ export const Portable = Rpc.define({
         type: "object",
         properties: {
           sessionID: { type: "string" },
+          password: { type: "string" },
         },
         required: ["sessionID"],
         additionalProperties: false,
@@ -151,8 +153,28 @@ export const Portable = Rpc.define({
         type: "object",
         properties: {
           data: portableTransferSchema,
+          locked: { type: "boolean" },
           error: { type: "string" },
         },
+        additionalProperties: false,
+      } as const,
+    },
+    verify: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          password: { type: "string" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
         additionalProperties: false,
       } as const,
     },
@@ -164,6 +186,8 @@ export const Portable = Rpc.define({
           force: { type: "boolean" },
           createOnly: { type: "boolean" },
           expectedUpdatedAt: { type: "number" },
+          anonymize: { type: "boolean" },
+          password: { type: "string" },
         },
         required: ["data"],
         additionalProperties: false,
@@ -193,6 +217,27 @@ export const Portable = Rpc.define({
           removed: { type: "boolean" },
         },
         required: ["removed"],
+        additionalProperties: false,
+      } as const,
+    },
+    rekey: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          currentPassword: { type: "string" },
+          nextPassword: { type: "string" },
+          anonymize: { type: "boolean" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+        },
+        required: ["path"],
         additionalProperties: false,
       } as const,
     },

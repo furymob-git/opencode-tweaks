@@ -47,6 +47,33 @@ export const portableTweak = defineTweak({
       default: false,
     },
     {
+      id: "anonymize",
+      title: "Anonymize paths",
+      description:
+        "Replace the workspace and home directories in exports with <workspace> and ~. Prompt text stays as written.",
+      category: "Export",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "keepUnlocked",
+      title: "Keep unlocked",
+      description:
+        "Remember an unlocked portable conversation until this OpenCode window closes. Turn this off to ask again for each operation.",
+      category: "Security",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "marker",
+      title: "Title marker",
+      description:
+        "Prefix portable conversation titles with a diamond so they stand out in tabs and lists.",
+      category: "Display",
+      kind: "boolean",
+      default: true,
+    },
+    {
       id: "tabs",
       title: "Keep in tabs",
       description:
