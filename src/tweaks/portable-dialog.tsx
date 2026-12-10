@@ -274,6 +274,13 @@ async function manage(
             ]
           : []),
         {
+          title: "Save now",
+          value: "save",
+          category: "Sync",
+          footer: "write",
+          description: "Rewrite the repository file.",
+        },
+        {
           title: "Stop syncing",
           value: "stop",
           category: "Sync",
@@ -283,6 +290,15 @@ async function manage(
       ],
     })
     if (action === undefined) return
+
+    if (action === "save") {
+      const password = await ensureUnlocked(context, portable, row, locked)
+      if (locked && !portable.isUnlocked(id) && password === undefined) continue
+
+      const result = await portable.push(row, false, password)
+      toast(context, "success", result.warning ?? "The repository file was updated.")
+      return
+    }
 
     if (action === "unlock") {
       const password = await ensureUnlocked(context, portable, row, locked)

@@ -47,15 +47,6 @@ export const portableTweak = defineTweak({
       default: true,
     },
     {
-      id: "sanitize",
-      title: "Sanitize",
-      description:
-        "Redact sensitive transcript and file data when exporting. The local conversation is untouched.",
-      category: "Export",
-      kind: "boolean",
-      default: true,
-    },
-    {
       id: "anonymize",
       title: "Anonymize paths",
       description:

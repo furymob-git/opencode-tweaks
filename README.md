@@ -286,10 +286,11 @@ started in.
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current
 conversation: `make portable` exports it to `.opencode/portable/<sessionID>.portable`, while `manage` opens its own
 screen for passwords and syncing. When `Keep unlocked` is on, that screen toggles between `Unlock` and `Lock`; it also
-holds `stop syncing`, which removes the file and leaves the conversation on this PC, apart from the conversation list.
-Making a conversation portable first offers `Set password` or `Ignore`; a password set there encrypts the file before
-it is written. The `Pinned` section lists the other portable conversations with their state: `synced`, `push`, `update`,
-`conflict`, `pull`, `locked`, or `broken`.
+holds `Save now`, which rewrites the repository file from the local conversation, and `stop syncing`, which removes the
+file and leaves the conversation on this PC, apart from the conversation list. Making a conversation portable first
+offers `Set password` or `Ignore`; a password set there encrypts the file before it is written. The `Pinned` section
+lists the other portable conversations with their state: `synced`, `push`, `update`, `conflict`, `pull`, `locked`, or
+`broken`.
 
 Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
 opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
@@ -320,10 +321,11 @@ a lost password means a lost file; use a long passphrase of at least 12 characte
 The file stores the session transcript, including tool output and file contents. `Since last summary` can reduce it to
 the latest summary and the messages it keeps. Exports replace the workspace and home directories with `<workspace>` and
 `~` by default, so they carry no username or machine-specific location; prompt text stays as written. `Anonymize paths`
-turns this off. `Sanitize` is on by default and redacts sensitive data before writing; turn it off to keep raw tool
-output and file contents. `Startup sync` and `Auto export` control the two automatic steps, and `Keep in tabs` controls
-the tab placement. `Title marker` prefixes portable conversation titles with a diamond in tabs and session lists; it is
-display-only and never reaches the file. `Enabled` removes the command, the startup sync, and the idle export.
+turns this off. Portable exports are never sanitized: hiding titles, text, paths, attachments, and IDs would make the
+file impossible to reopen. Use the native export for a redacted copy. `Startup sync` and `Auto export` control the two
+automatic steps, and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable conversation titles
+with a diamond in tabs and session lists; it is display-only and never reaches the file. `Enabled` removes the command,
+the startup sync, and the idle export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.
