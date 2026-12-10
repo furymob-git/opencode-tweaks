@@ -53,7 +53,7 @@ export const portableTweak = defineTweak({
         "Redact sensitive transcript and file data when exporting. The local conversation is untouched.",
       category: "Export",
       kind: "boolean",
-      default: false,
+      default: true,
     },
     {
       id: "anonymize",
