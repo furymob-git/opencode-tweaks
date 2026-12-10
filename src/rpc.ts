@@ -164,6 +164,7 @@ export const Portable = Rpc.define({
           force: { type: "boolean" },
           createOnly: { type: "boolean" },
           expectedUpdatedAt: { type: "number" },
+          anonymize: { type: "boolean" },
         },
         required: ["data"],
         additionalProperties: false,

@@ -33,13 +33,14 @@ export default Plugin.define({
         return result as never
       },
       write: async (input) => {
-        const { data, force, createOnly, expectedUpdatedAt } = input as {
+        const { data, force, createOnly, expectedUpdatedAt, anonymize } = input as {
           data: PortableTransfer
           force?: boolean
           createOnly?: boolean
           expectedUpdatedAt?: number
+          anonymize?: boolean
         }
-        return portable.write(data, { force, createOnly, expectedUpdatedAt })
+        return portable.write(data, { force, createOnly, expectedUpdatedAt, anonymize })
       },
       remove: async (input) => {
         const { sessionID, expectedUpdatedAt } = input as {

@@ -81,6 +81,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const startup = () => setting("startup") === true
   const auto = () => setting("auto") === true
   const sanitize = () => setting("sanitize") === true
+  const anonymize = () => setting("anonymize") === true
   const markerOn = () => setting("marker") === true
   const tabsSetting = () => setting("tabs") === true
   const tabsOn = () => tabsSetting() && context.ui.tabs.enabled()
@@ -265,6 +266,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         {
           data,
           createOnly: true,
+          anonymize: anonymize(),
         },
         { location: workspaceLocation() },
       )) as { path: string }
@@ -311,6 +313,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
           data,
           force,
           expectedUpdatedAt: force ? undefined : row.entry.updatedAt,
+          anonymize: anonymize(),
         },
         { location: workspaceLocation() },
       )) as { path: string }

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import { PORTABLE_HOME, PORTABLE_WORKSPACE } from "./anonymize"
 import { type PortableTransfer, portableDirectory, portablePath } from "./format"
 import { createPortableStore } from "./store"
 
@@ -56,6 +57,40 @@ describe("createPortableStore", () => {
     const read = await store.read("ses_test")
     expect(read.data?.info.id).toBe("ses_test")
     expect(read.data?.messages).toHaveLength(1)
+  })
+
+  it("anonymizes paths on request but keeps the user prompt", async () => {
+    const root = await workspace()
+    const home = "C:\\Users\\eli"
+    const data: PortableTransfer = {
+      info: {
+        id: "ses_test",
+        projectID: "project",
+        title: "Conversation",
+        time: { created: 1, updated: 10 },
+        location: { directory: root },
+      },
+      messages: [
+        {
+          type: "user",
+          text: `Read ${root}\\notes.txt and ${home}\\todo.txt`,
+          files: [{ path: `${root}\\notes.txt` }],
+        },
+        { type: "assistant", content: [{ type: "text", text: `Home ${home}\\todo.txt` }] },
+      ],
+    }
+
+    const store = createPortableStore(root, { home })
+    await store.write(data, { anonymize: true })
+    const read = await store.read("ses_test")
+    const messages = read.data?.messages as Array<Record<string, unknown>>
+
+    expect(read.data?.info.location.directory).toBe(PORTABLE_WORKSPACE)
+    expect(messages[0]?.text).toBe(`Read ${root}\\notes.txt and ${home}\\todo.txt`)
+    expect(messages[0]?.files).toEqual([{ path: `${PORTABLE_WORKSPACE}\\notes.txt` }])
+    expect(messages[1]?.content).toEqual([
+      { type: "text", text: `Home ${PORTABLE_HOME}\\todo.txt` },
+    ])
   })
 
   it("reports a file that is not valid JSON", async () => {
