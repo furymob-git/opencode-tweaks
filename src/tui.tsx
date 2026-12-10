@@ -4,6 +4,9 @@ import { ModelPanel } from "./tweaks/model-panel"
 import { portableSetting, portableTweak } from "./tweaks/portable"
 import { openPortableDialog } from "./tweaks/portable-dialog"
 import { startPortable } from "./tweaks/portable-sync"
+import { progressSetting, progressTweak } from "./tweaks/progress"
+import { ProgressStrip } from "./tweaks/progress-bar"
+import { startProgress } from "./tweaks/progress-sync"
 import { quotaSetting, quotaTweak } from "./tweaks/quota"
 import { openQuotaDialog } from "./tweaks/quota-dialog"
 import { QuotaPanel } from "./tweaks/quota-panel"
@@ -16,6 +19,7 @@ import { UsageInline, UsageStatus } from "./tweaks/usage-slots"
 const SPEND_ENABLED = spendSetting("enabled")
 const QUOTA_HISTORY = quotaSetting("history")
 const PORTABLE_ENABLED = portableSetting("enabled")
+const PROGRESS_ENABLED = progressSetting("enabled")
 
 export default Plugin.define({
   id: "opencode-tweaks.tui",
@@ -23,6 +27,7 @@ export default Plugin.define({
     const store = createSettingsStore(context)
     const usage = createUsageInjector(context)
     const portable = startPortable(context, store)
+    const progress = startProgress(context, store)
     let dialogOpen = false
 
     context.ui.slot({
@@ -40,6 +45,18 @@ export default Plugin.define({
     context.ui.slot({
       append: "sidebar.content",
       render: (input) => <ModelPanel context={context} input={input} store={store} />,
+    })
+
+    context.ui.slot({
+      prepend: "session.composer.top",
+      render: (input) => (
+        <ProgressStrip
+          context={context}
+          store={store}
+          progress={progress}
+          sessionID={input.sessionID}
+        />
+      ),
     })
 
     context.ui.slot({
@@ -71,7 +88,7 @@ export default Plugin.define({
 
             dialogOpen = true
             try {
-              await openTweaksMenu(context, store)
+              await openTweaksMenu(context, store, { portable, progress })
             } catch (error) {
               context.ui.toast.show({
                 variant: "error",
@@ -134,6 +151,16 @@ export default Plugin.define({
           },
         },
         {
+          id: "opencode-tweaks.progress",
+          title: "Progress",
+          description: "Track the current turn in the progress strip",
+          group: "Tweaks",
+          palette: true,
+          slash: { name: "progress" },
+          enabled: () => store.read(progressTweak, PROGRESS_ENABLED).value === true,
+          run: () => progress.toggle(),
+        },
+        {
           id: "opencode-tweaks.portable",
           title: "Portable conversations",
           description: "Store this conversation in the repository and reopen it on every PC",
@@ -162,6 +189,7 @@ export default Plugin.define({
     }))
 
     return () => {
+      progress.dispose()
       portable.dispose()
       usage.dispose()
     }

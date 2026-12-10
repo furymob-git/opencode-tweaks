@@ -3,6 +3,7 @@ import { costTweak } from "./cost"
 import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
 import { portableTweak } from "./portable"
+import { progressTweak } from "./progress"
 import { quotaTweak } from "./quota"
 import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
@@ -344,6 +345,27 @@ describe("modelTweak", () => {
       align: "right",
       free: "reference",
     })
+  })
+})
+
+describe("progressTweak", () => {
+  it("stays out of the way until a turn is armed, with display defaults on", () => {
+    const defaults = Object.fromEntries(
+      progressTweak.settings.map((setting) => [setting.id, setting.default]),
+    )
+
+    expect(defaults).toEqual({
+      enabled: true,
+      mode: "command",
+      fallback: false,
+      label: true,
+      elapsed: true,
+      animate: true,
+    })
+
+    const mode = progressTweak.settings.find((setting) => setting.id === "mode")
+    expect(mode?.kind).toBe("select")
+    expect(mode?.values).toEqual(["command", "auto"])
   })
 })
 

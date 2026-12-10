@@ -3,7 +3,10 @@ import type { Context } from "@opencode/plugin/tui/context"
 import { CliRenderEvents, type ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { InfoPanel } from "./info-panel"
 import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./menu-model"
+import type { PortableController } from "./portable-sync"
+import type { ProgressController } from "./progress-sync"
 import { tweaks } from "./registry"
 import type { SettingsStore } from "./settings"
 import { displayValue, nextValue, type Tweak, type TweakSetting } from "./types"
@@ -27,6 +30,12 @@ interface Row extends MenuRow {
 }
 
 type View = { readonly kind: "tweaks" } | { readonly kind: "tweak"; readonly tweak: Tweak }
+type Tab = "tweaks" | "info"
+
+export interface TweaksServices {
+  readonly portable: PortableController
+  readonly progress: ProgressController
+}
 
 type DisplayRow =
   | { readonly kind: "category"; readonly title: string }
@@ -35,6 +44,7 @@ type DisplayRow =
 interface DialogProps {
   readonly context: Context
   readonly store: SettingsStore
+  readonly services: TweaksServices
   readonly close: () => void
 }
 
@@ -47,7 +57,11 @@ const settingRowID = (tweak: Tweak, setting: TweakSetting) => `setting:${tweak.i
  * edge-to-edge rows with a selection bar, the selected row's description below
  * the list, and values that show their own `←/→` and `enter` hints.
  */
-export async function openTweaksMenu(context: Context, store: SettingsStore): Promise<void> {
+export async function openTweaksMenu(
+  context: Context,
+  store: SettingsStore,
+  services: TweaksServices,
+): Promise<void> {
   await new Promise<void>((resolve) => {
     let settled = false
     const settle = () => {
@@ -58,7 +72,12 @@ export async function openTweaksMenu(context: Context, store: SettingsStore): Pr
 
     context.ui.dialog.show(
       () => (
-        <TweaksDialog context={context} store={store} close={() => context.ui.dialog.clear()} />
+        <TweaksDialog
+          context={context}
+          store={store}
+          services={services}
+          close={() => context.ui.dialog.clear()}
+        />
       ),
       settle,
     )
@@ -68,6 +87,8 @@ export async function openTweaksMenu(context: Context, store: SettingsStore): Pr
 function TweaksDialog(props: DialogProps) {
   const theme = () => props.context.theme.surface("dialog")
   const dimensions = useTerminalDimensions()
+  const [tab, setTab] = createSignal<Tab>("tweaks")
+  const [infoRefresh, setInfoRefresh] = createSignal(0)
   const [view, setView] = createSignal<View>({ kind: "tweaks" })
   const [filter, setFilter] = createSignal("")
   const firstTweak = tweaks[0]
@@ -77,7 +98,16 @@ function TweaksDialog(props: DialogProps) {
   const [saving, setSaving] = createSignal(false)
 
   let scroll: ScrollBoxRenderable | undefined
+  let infoScroll: ScrollBoxRenderable | undefined
   let pendingScroll: (() => void) | undefined
+
+  function switchTab(): void {
+    setTab(tab() === "tweaks" ? "info" : "tweaks")
+  }
+
+  function scrollInfo(delta: number): void {
+    infoScroll?.scrollBy(delta)
+  }
 
   async function cycleSetting(tweak: Tweak, setting: TweakSetting, direction: 1 | -1) {
     const current = props.store.read(tweak, setting).value
@@ -117,6 +147,11 @@ function TweaksDialog(props: DialogProps) {
   }
 
   function goBack() {
+    if (tab() === "info") {
+      setTab("tweaks")
+      return
+    }
+
     const current = view()
     if (current.kind === "tweak") {
       setFilter("")
@@ -183,23 +218,33 @@ function TweaksDialog(props: DialogProps) {
     const current = view()
     return current.kind === "tweak" ? current.tweak.title : undefined
   })
-  const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 6))
+  const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 7))
 
   function move(delta: number) {
+    if (tab() === "info") {
+      scrollInfo(delta)
+      return
+    }
     const next = moveRow(ordered(), selectedID(), delta)
     if (next) setSelectedID(next.id)
   }
 
   function activate(row = selected()) {
+    if (tab() === "info") return
     if (row) void run(row.activate)
   }
 
   function cycle(direction: 1 | -1) {
+    if (tab() === "info") return
     const runCycle = selected()?.cycle
     if (runCycle) void run(() => runCycle(direction))
   }
 
   function reset() {
+    if (tab() === "info") {
+      setInfoRefresh((value) => value + 1)
+      return
+    }
     const runReset = selected()?.reset
     if (runReset) void run(runReset)
   }
@@ -222,6 +267,7 @@ function TweaksDialog(props: DialogProps) {
 
   // Keep the selected row inside the scroll viewport.
   createEffect(() => {
+    if (tab() !== "tweaks") return
     const id = selectedID()
     if (!id) return
 
@@ -278,8 +324,13 @@ function TweaksDialog(props: DialogProps) {
       {
         id: "opencode-tweaks.dialog.reset",
         bind: "ctrl+r",
-        enabled: () => view().kind === "tweak",
+        enabled: () => tab() === "info" || view().kind === "tweak",
         run: () => reset(),
+      },
+      {
+        id: "opencode-tweaks.dialog.tab",
+        bind: "tab",
+        run: () => switchTab(),
       },
       {
         id: "opencode-tweaks.dialog.back",
@@ -298,78 +349,128 @@ function TweaksDialog(props: DialogProps) {
       paddingBottom={1}
     >
       <box
-        flexDirection="column"
+        flexDirection="row"
+        gap={1}
         paddingLeft={LIST_INSET - DIALOG_INSET}
         paddingRight={LIST_INSET - DIALOG_INSET}
+        justifyContent="space-between"
       >
-        <box flexDirection="row" justifyContent="space-between" gap={2}>
-          <input
-            flexGrow={1}
-            value={filter()}
-            onInput={updateFilter}
-            focusedBackgroundColor={theme().background.formfield.focused}
-            cursorColor={theme().text.base}
-            focusedTextColor={theme().text.formfield.base}
-            placeholder={placeholder()}
-            placeholderColor={theme().text.muted}
-            ref={(renderable) => {
-              setTimeout(() => {
-                if (!renderable.isDestroyed) renderable.focus()
-              }, 1)
-            }}
-          />
-          <text fg={theme().text.muted} onMouseUp={goBack}>
-            esc
-          </text>
+        <box flexDirection="row" gap={1}>
+          <TabView label="Tweaks" active={tab() === "tweaks"} onPress={() => setTab("tweaks")} />
+          <TabView label="Info" active={tab() === "info"} onPress={() => setTab("info")} />
         </box>
-        <Show when={subtitle()}>
-          <text fg={theme().text.muted} wrapMode="word">
-            {subtitle()}
-          </text>
-        </Show>
+        <text fg={theme().text.muted} onMouseUp={goBack}>
+          esc
+        </text>
       </box>
 
-      <box marginLeft={-DIALOG_INSET} marginRight={-DIALOG_INSET}>
-        <scrollbox
-          maxHeight={height()}
-          scrollbarOptions={{ visible: false }}
-          ref={(renderable) => {
-            scroll = renderable
-          }}
+      <Show
+        when={tab() === "tweaks"}
+        fallback={
+          <InfoPanel
+            context={props.context}
+            store={props.store}
+            portable={props.services.portable}
+            progress={props.services.progress}
+            height={height()}
+            refresh={infoRefresh()}
+            onScroll={(renderable) => {
+              infoScroll = renderable
+            }}
+          />
+        }
+      >
+        <box
+          flexDirection="column"
+          paddingLeft={LIST_INSET - DIALOG_INSET}
+          paddingRight={LIST_INSET - DIALOG_INSET}
         >
-          <Show
-            when={display().length > 0}
-            fallback={
-              <box paddingLeft={LIST_INSET} paddingRight={LIST_INSET}>
-                <text fg={theme().text.muted}>No results found</text>
-              </box>
-            }
-          >
-            <For each={display()}>
-              {(item, index) =>
-                item.kind === "category" ? (
-                  <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={LIST_INSET}>
-                    <text fg={theme().text.muted}>{item.title}</text>
-                  </box>
-                ) : (
-                  <RowView
-                    row={item.row}
-                    active={item.row.id === selectedID()}
-                    onHover={() => setSelectedID(item.row.id)}
-                    onActivate={() => activate(item.row)}
-                  />
-                )
-              }
-            </For>
+          <box flexDirection="row" justifyContent="space-between" gap={2}>
+            <input
+              flexGrow={1}
+              value={filter()}
+              onInput={updateFilter}
+              focusedBackgroundColor={theme().background.formfield.focused}
+              cursorColor={theme().text.base}
+              focusedTextColor={theme().text.formfield.base}
+              placeholder={placeholder()}
+              placeholderColor={theme().text.muted}
+              ref={(renderable) => {
+                setTimeout(() => {
+                  if (!renderable.isDestroyed) renderable.focus()
+                }, 1)
+              }}
+            />
+          </box>
+          <Show when={subtitle()}>
+            <text fg={theme().text.muted} wrapMode="word">
+              {subtitle()}
+            </text>
           </Show>
-        </scrollbox>
-        {/* A row is reserved as soon as one option has a description, so the dialog keeps its height. */}
-        <box paddingTop={1} paddingLeft={LIST_INSET} paddingRight={LIST_INSET} flexShrink={0}>
-          <text fg={theme().surface("dialog.footer").text.muted} wrapMode="word">
-            {selected()?.description ?? " "}
-          </text>
         </box>
-      </box>
+
+        <box marginLeft={-DIALOG_INSET} marginRight={-DIALOG_INSET}>
+          <scrollbox
+            maxHeight={height()}
+            scrollbarOptions={{ visible: false }}
+            ref={(renderable) => {
+              scroll = renderable
+            }}
+          >
+            <Show
+              when={display().length > 0}
+              fallback={
+                <box paddingLeft={LIST_INSET} paddingRight={LIST_INSET}>
+                  <text fg={theme().text.muted}>No results found</text>
+                </box>
+              }
+            >
+              <For each={display()}>
+                {(item, index) =>
+                  item.kind === "category" ? (
+                    <box paddingTop={index() === 0 ? 0 : 1} paddingLeft={LIST_INSET}>
+                      <text fg={theme().text.muted}>{item.title}</text>
+                    </box>
+                  ) : (
+                    <RowView
+                      row={item.row}
+                      active={item.row.id === selectedID()}
+                      onHover={() => setSelectedID(item.row.id)}
+                      onActivate={() => activate(item.row)}
+                    />
+                  )
+                }
+              </For>
+            </Show>
+          </scrollbox>
+          {/* A row is reserved as soon as one option has a description, so the dialog keeps its height. */}
+          <box paddingTop={1} paddingLeft={LIST_INSET} paddingRight={LIST_INSET} flexShrink={0}>
+            <text fg={theme().surface("dialog.footer").text.muted} wrapMode="word">
+              {selected()?.description ?? " "}
+            </text>
+          </box>
+        </box>
+      </Show>
+    </box>
+  )
+}
+
+function TabView(props: {
+  readonly label: string
+  readonly active: boolean
+  readonly onPress: () => void
+}) {
+  const theme = useDialogTheme()
+  return (
+    <box
+      paddingLeft={1}
+      paddingRight={1}
+      backgroundColor={props.active ? theme().background.action.primary.focused : undefined}
+      onMouseUp={props.onPress}
+    >
+      <text fg={props.active ? theme().text.action.primary.focused : theme().text.muted}>
+        {props.label}
+      </text>
     </box>
   )
 }
