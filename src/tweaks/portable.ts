@@ -32,7 +32,7 @@ export const portableTweak = defineTweak({
       id: "auto",
       title: "Auto export",
       description:
-        "Rewrite a portable conversation's file when it goes idle, so the repository copy follows the conversation.",
+        "Rewrite a portable conversation's file whenever a turn stops, including errors and interruptions, so the repository copy follows the conversation.",
       category: "General",
       kind: "boolean",
       default: true,
