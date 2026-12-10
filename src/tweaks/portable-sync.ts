@@ -44,6 +44,8 @@ export interface PortableController {
   keepBoth(row: PortableRow, password?: string): Promise<PortableActionResult>
   importEntry(row: PortableRow, password?: string): Promise<PortableActionResult>
   isUnlocked(sessionID: string): boolean
+  /** True when an unlocked password stays cached for this OpenCode window. */
+  keepsUnlocked(): boolean
   unlock(sessionID: string, password: string): Promise<boolean>
   rekey(
     sessionID: string,
@@ -176,6 +178,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
 
   function isUnlocked(sessionID: string): boolean {
     return cachedPassword(sessionID) !== undefined
+  }
+
+  function keepsUnlocked(): boolean {
+    return keepUnlocked()
   }
 
   function forget(sessionID: string): void {
@@ -811,6 +817,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     keepBoth,
     importEntry,
     isUnlocked,
+    keepsUnlocked,
     unlock,
     rekey,
     forget,

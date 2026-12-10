@@ -285,10 +285,11 @@ started in.
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current
 conversation: `make portable` exports it to `.opencode/portable/<sessionID>.portable`, while `manage` opens its own
-screen for passwords and syncing. That screen holds `stop syncing`, which removes the file and leaves the conversation
-on this PC, apart from the conversation list. Making a conversation portable first offers `Set password` or `Ignore`; a
-password set there encrypts the file before it is written. The `Pinned` section lists the other portable conversations
-with their state: `synced`, `push`, `update`, `conflict`, `pull`, `locked`, or `broken`.
+screen for passwords and syncing. When `Keep unlocked` is on, that screen toggles between `Unlock` and `Lock`; it also
+holds `stop syncing`, which removes the file and leaves the conversation on this PC, apart from the conversation list.
+Making a conversation portable first offers `Set password` or `Ignore`; a password set there encrypts the file before
+it is written. The `Pinned` section lists the other portable conversations with their state: `synced`, `push`, `update`,
+`conflict`, `pull`, `locked`, or `broken`.
 
 Portable conversations open as tabs and stay in front of the other tabs. If session tabs are disabled, the list still
 opens them through the normal route. The file lives with the code, so the usual `git add`, `git commit`, and `git pull`
@@ -311,9 +312,10 @@ running one is refused, and a recovery copy is written before a replacement star
 scrypt, and the file header is authenticated too. While you type, the prompt shows a `Brute-force difficulty` bar with a
 conservative estimate, from `Very weak` to `Very strong`, and the estimated bits. The new password is asked twice in the
 same dialog, and a short or mismatched password is reported inline without closing it. Once a password is entered for a
-conversation, it stays in memory until this OpenCode window closes. `Lock now` forgets it immediately, and turning
-`Keep unlocked` off asks again for each operation. There is no recovery key, so a lost password means a lost file; use a
-long passphrase of at least 12 characters. A locked file shows only as `Locked portable` until it is unlocked.
+conversation, it stays in memory until this OpenCode window closes. `Lock` on the manage screen forgets it immediately,
+even when `Keep unlocked` is on; turning `Keep unlocked` off asks again for each operation. There is no recovery key, so
+a lost password means a lost file; use a long passphrase of at least 12 characters. A locked file shows only as
+`Locked portable` until it is unlocked.
 
 The file is a full session transcript, including tool output and file contents. Exports replace the workspace and home
 directories with `<workspace>` and `~` by default, so they carry no username or machine-specific location; prompt text

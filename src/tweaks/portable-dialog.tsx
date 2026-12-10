@@ -227,104 +227,108 @@ async function manage(
   }
 
   const id = row.entry.sessionID
-  const locked = row.entry.locked === true
-  const unlocked = portable.isUnlocked(id)
+  let locked = row.entry.locked === true
+  const keepUnlocked = portable.keepsUnlocked()
 
-  const action = await context.ui.dialog.select({
-    title: "Manage this conversation",
-    options: [
-      ...(locked && !unlocked
-        ? [
-            {
-              title: "Unlock",
-              value: "unlock",
-              category: "Password",
-              footer: "enter",
-              description: "Keep the password in this window.",
-            },
-          ]
-        : []),
-      {
-        title: locked ? "Change password" : "Set password",
-        value: "password",
-        category: "Password",
-        footer: "lock",
-        description: locked ? "Replace the file password." : "Encrypt this file.",
-      },
-      ...(locked
-        ? [
-            {
-              title: "Remove password",
-              value: "nopassword",
-              category: "Password",
-              footer: "decrypt",
-              description: "Remove the encryption.",
-            },
-          ]
-        : []),
-      ...(locked && unlocked
-        ? [
-            {
-              title: "Lock now",
-              value: "forget",
-              category: "Password",
-              footer: "lock",
-              description: "Forget it in this window.",
-            },
-          ]
-        : []),
-      {
-        title: "Stop syncing",
-        value: "stop",
-        category: "Sync",
-        footer: "remove",
-        description: "Delete the file. Keep the conversation.",
-      },
-    ],
-  })
-  if (action === undefined) return
-
-  if (action === "unlock") {
-    const password = await ensureUnlocked(context, portable, row)
-    if (password !== undefined) {
-      toast(context, "success", "The portable file is unlocked for this window.")
-    }
-    return
-  }
-
-  if (action === "forget") {
-    portable.forget(id)
-    toast(context, "info", "The password is forgotten for this OpenCode window.")
-    return
-  }
-
-  if (action === "stop") {
-    const stop = await context.ui.dialog.confirm({
-      title: "Stop syncing?",
-      message: "The repository file is removed. The conversation stays on this PC.",
-      label: { confirm: "Stop syncing", cancel: "Keep" },
+  while (true) {
+    const unlocked = portable.isUnlocked(id)
+    const action = await context.ui.dialog.select({
+      title: "Manage this conversation",
+      options: [
+        // Lock and Unlock only mean something when the password can stay cached.
+        ...(locked && keepUnlocked
+          ? [
+              unlocked
+                ? {
+                    title: "Lock",
+                    value: "lock",
+                    category: "Password",
+                    footer: "forget",
+                    description: "Forget it in this window.",
+                  }
+                : {
+                    title: "Unlock",
+                    value: "unlock",
+                    category: "Password",
+                    footer: "enter",
+                    description: "Enter the password once.",
+                  },
+            ]
+          : []),
+        {
+          title: locked ? "Change password" : "Set password",
+          value: "password",
+          category: "Password",
+          footer: "lock",
+          description: locked ? "Replace the file password." : "Encrypt this file.",
+        },
+        ...(locked
+          ? [
+              {
+                title: "Remove password",
+                value: "nopassword",
+                category: "Password",
+                footer: "decrypt",
+                description: "Remove the encryption.",
+              },
+            ]
+          : []),
+        {
+          title: "Stop syncing",
+          value: "stop",
+          category: "Sync",
+          footer: "remove",
+          description: "Delete the file. Keep the conversation.",
+        },
+      ],
     })
-    if (!stop) return
+    if (action === undefined) return
 
-    await portable.unmake(row)
-    toast(context, "success", "This conversation is no longer portable.")
-    return
+    if (action === "unlock") {
+      const password = await ensureUnlocked(context, portable, row, locked)
+      if (password !== undefined) {
+        toast(context, "success", "The portable file is unlocked for this window.")
+      }
+      continue
+    }
+
+    if (action === "lock") {
+      // Explicit, so it forgets the password even when Keep unlocked is on.
+      portable.forget(id)
+      toast(context, "info", "The password is forgotten for this OpenCode window.")
+      continue
+    }
+
+    if (action === "stop") {
+      const stop = await context.ui.dialog.confirm({
+        title: "Stop syncing?",
+        message: "The repository file is removed. The conversation stays on this PC.",
+        label: { confirm: "Stop syncing", cancel: "Keep" },
+      })
+      if (!stop) continue
+
+      await portable.unmake(row)
+      toast(context, "success", "This conversation is no longer portable.")
+      return
+    }
+
+    const current = await ensureUnlocked(context, portable, row, locked)
+    if (locked && !portable.isUnlocked(id) && current === undefined) continue
+
+    if (action === "password") {
+      const next = await askNewPassword(context)
+      if (!next) continue
+
+      await portable.rekey(id, current, next)
+      locked = true
+      toast(context, "success", "The portable file now requires this password.")
+      continue
+    }
+
+    await portable.rekey(id, current, undefined)
+    locked = false
+    toast(context, "success", "The portable file is no longer encrypted.")
   }
-
-  const current = await ensureUnlocked(context, portable, row)
-  if (locked && !portable.isUnlocked(id) && current === undefined) return
-
-  if (action === "password") {
-    const next = await askNewPassword(context)
-    if (!next) return
-
-    await portable.rekey(id, current, next)
-    toast(context, "success", "The portable file now requires this password.")
-    return
-  }
-
-  await portable.rekey(id, current, undefined)
-  toast(context, "success", "The portable file is no longer encrypted.")
 }
 
 async function resolve(
@@ -392,9 +396,10 @@ async function ensureUnlocked(
   context: Context,
   portable: PortableController,
   row: PortableRow,
+  locked = row.entry.locked === true,
 ): Promise<string | undefined> {
   const id = row.entry.sessionID
-  if (!row.entry.locked || portable.isUnlocked(id)) return undefined
+  if (!locked || portable.isUnlocked(id)) return undefined
 
   const password = await askPassword(context, {
     title: "Unlock portable conversation",
