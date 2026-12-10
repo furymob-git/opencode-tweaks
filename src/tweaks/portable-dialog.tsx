@@ -57,47 +57,21 @@ function buildOptions(
       title: session?.title?.trim() || "This conversation",
       value: `current:${current}`,
       category: "This conversation",
-      footer: currentRow ? "stop syncing" : "make portable",
+      footer: currentRow
+        ? currentRow.entry.locked && !portable.isUnlocked(current)
+          ? "locked"
+          : "manage"
+        : "make portable",
       description: currentRow
         ? descriptionFor(currentRow, current, portable.isUnlocked(current))
-        : "Store this conversation in the repository so every PC can reopen it.",
+        : "Not portable yet.",
     })
-
-    if (currentRow) {
-      const locked = currentRow.entry.locked === true
-      options.push({
-        title: locked ? "Change password" : "Set password",
-        value: `password:${current}`,
-        category: "This conversation",
-        footer: locked ? "rekey" : "lock",
-        description: locked
-          ? "Replace the password that encrypts this portable file."
-          : "Encrypt this portable file with a password. The password is never stored.",
-      })
-
-      if (locked) {
-        options.push({
-          title: "Remove password",
-          value: `nopassword:${current}`,
-          category: "This conversation",
-          footer: "unlock",
-          description: "Remove the encryption after entering the current password.",
-        })
-      }
-
-      if (locked && portable.isUnlocked(current)) {
-        options.push({
-          title: "Lock now",
-          value: `forget:${current}`,
-          category: "This conversation",
-          footer: "lock",
-          description: "Forget the password for this OpenCode window without changing the file.",
-        })
-      }
-    }
   }
 
   for (const row of scan.rows) {
+    // The open conversation already has its own row above.
+    if (row.entry.sessionID === current) continue
+
     const unlocked = portable.isUnlocked(row.entry.sessionID)
     // A cached password means this TUI can show the real title even though the
     // scan could not decrypt the file. Locked files still hide it.
@@ -147,40 +121,33 @@ function footerFor(row: PortableRow, unlocked: boolean): string {
 
 function descriptionFor(row: PortableRow, current: string | undefined, unlocked: boolean): string {
   if (row.status === "invalid") {
-    return row.entry.error ?? "The repository file is not valid"
+    return row.entry.error ?? "The portable file is not valid"
   }
 
   if (row.entry.locked && !unlocked) {
-    return "Encrypted. Select it to enter the password and unlock it for this TUI."
+    return "Encrypted. Select to unlock."
   }
 
-  const updated = updatedLabel(row.entry.updatedAt)
-  const detail =
-    row.status === "import"
-      ? "Not on this PC"
-      : row.status === "in-sync"
-        ? "In sync with the repository"
-        : row.status === "push"
-          ? "This PC has newer changes"
-          : row.status === "pull"
-            ? "The repository has a newer version"
-            : "Both sides changed; resolve the conflict"
-
-  const locked =
+  const currentConflict =
     row.entry.sessionID === current &&
     (row.status === "pull" ||
       row.status === "conflict" ||
       row.status === "stale-file" ||
       row.status === "stale-local")
-  const hint = locked ? " Open another conversation to replace it." : ""
-  const encryption = row.entry.locked ? "Unlocked for this TUI. " : ""
+  if (currentConflict) return "Open another conversation to replace it."
 
-  return `${encryption}${updated ? `${updated}. ` : ""}${detail}${hint}`
-}
-
-function updatedLabel(updatedAt: number): string | undefined {
-  if (!updatedAt) return undefined
-  return `Updated ${new Date(updatedAt).toLocaleDateString()}`
+  switch (row.status) {
+    case "import":
+      return "Not on this PC."
+    case "in-sync":
+      return "In sync."
+    case "push":
+      return "This PC is newer."
+    case "pull":
+      return "The repository is newer."
+    default:
+      return "Both sides changed."
+  }
 }
 
 async function activate(
@@ -189,55 +156,11 @@ async function activate(
   scan: PortableScanView,
   value: string,
 ): Promise<"continue" | "close"> {
-  if (value.startsWith("forget:")) {
-    const id = value.slice("forget:".length)
-    portable.forget(id)
-    toast(context, "info", "The password is forgotten for this OpenCode window.")
-    return "continue"
-  }
-
-  if (value.startsWith("password:")) {
-    const id = value.slice("password:".length)
-    const row = scan.rows.find((item) => item.entry.sessionID === id)
-    if (!row) return "continue"
-
-    const current = await ensureUnlocked(context, portable, row)
-    if (row.entry.locked && !portable.isUnlocked(id) && current === undefined) return "continue"
-
-    const next = await askNewPassword(context)
-    if (!next) return "continue"
-
-    await portable.rekey(id, current, next)
-    toast(context, "success", "The portable file now requires this password.")
-    return "continue"
-  }
-
-  if (value.startsWith("nopassword:")) {
-    const id = value.slice("nopassword:".length)
-    const row = scan.rows.find((item) => item.entry.sessionID === id)
-    if (!row) return "continue"
-
-    const current = await ensureUnlocked(context, portable, row)
-    if (row.entry.locked && !portable.isUnlocked(id) && current === undefined) return "continue"
-
-    await portable.rekey(id, current, undefined)
-    toast(context, "success", "The portable file is no longer encrypted.")
-    return "continue"
-  }
-
   if (value.startsWith("current:")) {
     const id = value.slice("current:".length)
     const row = scan.rows.find((item) => item.entry.sessionID === id)
     if (row) {
-      const stop = await context.ui.dialog.confirm({
-        title: "Stop syncing?",
-        message: "The repository file is removed. The conversation stays on this PC.",
-        label: { confirm: "Stop syncing", cancel: "Keep" },
-      })
-      if (!stop) return "continue"
-
-      await portable.unmake(row)
-      toast(context, "success", "This conversation is no longer portable.")
+      await manage(context, portable, row)
       return "continue"
     }
 
@@ -320,6 +243,124 @@ async function activate(
 
   await resolve(context, portable, row, password)
   return "continue"
+}
+
+/**
+ * The current conversation has its own screen, so password and sync actions
+ * never sit in the conversation list as rows that are not conversations.
+ */
+async function manage(
+  context: Context,
+  portable: PortableController,
+  row: PortableRow,
+): Promise<void> {
+  if (row.status === "invalid") {
+    await context.ui.dialog.alert({
+      title: "Portable file",
+      message: row.entry.error ?? "The portable file is not valid.",
+    })
+    return
+  }
+
+  const id = row.entry.sessionID
+  const locked = row.entry.locked === true
+  const unlocked = portable.isUnlocked(id)
+
+  const action = await context.ui.dialog.select({
+    title: "Manage this conversation",
+    options: [
+      ...(locked && !unlocked
+        ? [
+            {
+              title: "Unlock",
+              value: "unlock",
+              category: "Password",
+              footer: "enter",
+              description: "Keep the password in this window.",
+            },
+          ]
+        : []),
+      {
+        title: locked ? "Change password" : "Set password",
+        value: "password",
+        category: "Password",
+        footer: "lock",
+        description: locked ? "Replace the file password." : "Encrypt this file.",
+      },
+      ...(locked
+        ? [
+            {
+              title: "Remove password",
+              value: "nopassword",
+              category: "Password",
+              footer: "decrypt",
+              description: "Remove the encryption.",
+            },
+          ]
+        : []),
+      ...(locked && unlocked
+        ? [
+            {
+              title: "Lock now",
+              value: "forget",
+              category: "Password",
+              footer: "lock",
+              description: "Forget it in this window.",
+            },
+          ]
+        : []),
+      {
+        title: "Stop syncing",
+        value: "stop",
+        category: "Sync",
+        footer: "remove",
+        description: "Delete the file. Keep the conversation.",
+      },
+    ],
+  })
+  if (action === undefined) return
+
+  if (action === "unlock") {
+    const password = await ensureUnlocked(context, portable, row)
+    if (password !== undefined) {
+      toast(context, "success", "The portable file is unlocked for this window.")
+    }
+    return
+  }
+
+  if (action === "forget") {
+    portable.forget(id)
+    toast(context, "info", "The password is forgotten for this OpenCode window.")
+    return
+  }
+
+  if (action === "stop") {
+    const stop = await context.ui.dialog.confirm({
+      title: "Stop syncing?",
+      message: "The repository file is removed. The conversation stays on this PC.",
+      label: { confirm: "Stop syncing", cancel: "Keep" },
+    })
+    if (!stop) return
+
+    await portable.unmake(row)
+    toast(context, "success", "This conversation is no longer portable.")
+    return
+  }
+
+  const current = await ensureUnlocked(context, portable, row)
+  if (locked && !portable.isUnlocked(id) && current === undefined) return
+
+  if (action === "password") {
+    const next = await askNewPassword(context)
+    if (!next) return
+
+    await portable.rekey(id, current, next)
+    toast(context, "success", "The portable file now requires this password.")
+    return
+  }
+
+  await portable.rekey(id, current, undefined)
+  toast(context, "success", "The portable file is no longer encrypted.")
 }
 
 async function resolve(
