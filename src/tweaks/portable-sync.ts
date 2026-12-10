@@ -62,6 +62,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     { initial: {} },
   )
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const waits = new Set<{
+    readonly timer: ReturnType<typeof setTimeout>
+    readonly resolve: () => void
+  }>()
   const busy = new Set<string>()
   const warned = new Set<string>()
   let disposed = false
@@ -90,8 +94,43 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     return "This conversation is now portable. Session tabs are disabled, so open it from /portable"
   }
 
+  function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const entry = {
+        resolve,
+        timer: setTimeout(() => {
+          waits.delete(entry)
+          resolve()
+        }, ms),
+      }
+      waits.add(entry)
+    })
+  }
+
+  function isUnavailable(error: unknown): boolean {
+    const text = errorText(error).toLowerCase()
+    return text.includes("rpc is unavailable") || text.includes("rpc.unavailable")
+  }
+
+  /**
+   * The TUI can start and call `/portable` before the server has registered the
+   * plugin. Only that transient state is retried; every other error is passed
+   * through at once.
+   */
+  async function rpcReady<Value>(action: () => Promise<Value>): Promise<Value> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await action()
+      } catch (error) {
+        if (disposed || attempt >= 4 || !isUnavailable(error)) throw error
+        await wait(250 * 2 ** attempt)
+        if (disposed) throw error
+      }
+    }
+  }
+
   async function scan(): Promise<PortableScanView> {
-    const result = (await context.client.rpc(Portable).scan({})) as {
+    const result = (await rpcReady(() => context.client.rpc(Portable).scan({}))) as {
       directory: string
       entries: PortableEntry[]
     }
@@ -523,6 +562,11 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     clearTimeout(startupTimer)
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
+    for (const entry of waits) {
+      clearTimeout(entry.timer)
+      entry.resolve()
+    }
+    waits.clear()
   }
 
   return { scan, sync, make, unmake, push, pull, keepBoth, importEntry, open, dispose }
