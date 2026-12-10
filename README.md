@@ -318,8 +318,9 @@ Changing the estimate or update mode mid-session invalidates the cached prefix o
 the instruction, so subagents and background sessions keep their normal prompt.
 
 `Estimate updates` defaults to `Replies only`. `Before tools` asks the model to write one short visible status line
-before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The parser reads the
-marker from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
+before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The status line may
+be only the link; when a tool call follows it in the same message, the strip still counts it. The parser reads the marker
+from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
 percentage moving between replies. The instruction itself is about 25 tokens longer; each status line adds a few output
 tokens and one short line per tool call, and on a tool-heavy turn those lines add up and stay in the conversation as
 context. `Replies only` adds no chatter.
