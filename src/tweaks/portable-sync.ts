@@ -1,9 +1,11 @@
 import type { Context } from "@opencode/plugin/tui/context"
+import { createEffect, createRoot, on } from "solid-js"
 import type { PortableEntry, PortableTransfer } from "../portable/format"
 import { decideSync, nextState, type SyncDecision, type SyncState } from "../portable/sync"
 import { errorText } from "../quota/format"
 import { Portable } from "../rpc"
 import { portableSetting, portableTweak } from "./portable"
+import { markPortableTitle, unmarkPortableTitle } from "./portable-title"
 import type { SettingsStore } from "./settings"
 
 export interface PortableRow {
@@ -68,6 +70,10 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   }>()
   const busy = new Set<string>()
   const warned = new Set<string>()
+  // Session IDs whose file this TUI has seen. A rename comes from the server,
+  // so this set tells the title handler which titles are allowed to carry the
+  // marker without scanning the workspace on every rename.
+  const portableIDs = new Set<string>()
   let disposed = false
 
   const setting = (id: string) => store.read(portableTweak, portableSetting(id)).value
@@ -75,6 +81,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   const startup = () => setting("startup") === true
   const auto = () => setting("auto") === true
   const sanitize = () => setting("sanitize") === true
+  const markerOn = () => setting("marker") === true
   const tabsSetting = () => setting("tabs") === true
   const tabsOn = () => tabsSetting() && context.ui.tabs.enabled()
   // Portable files belong to the workspace the TUI is showing. An RPC without
@@ -132,6 +139,43 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
   }
 
+  /**
+   * Tabs and session lists read the session title, so the marker is a real
+   * prefix on this PC. It is best-effort: losing it must never fail a sync.
+   */
+  async function applyTitle(sessionID: string, marked = markerOn()): Promise<void> {
+    const session = context.data.session.get(sessionID)
+    if (!session || session.parentID) return
+
+    const next = marked ? markPortableTitle(session.title) : unmarkPortableTitle(session.title)
+    if (!next || next === session.title) return
+
+    try {
+      await context.client.session.update({ sessionID, title: next })
+    } catch {
+      // The marker is cosmetic; the portable file is still valid.
+    }
+  }
+
+  async function applyTitles(view: PortableScanView, marked = markerOn()): Promise<void> {
+    for (const row of view.rows) {
+      if (row.status === "invalid") continue
+      await applyTitle(row.entry.sessionID, marked)
+    }
+  }
+
+  /** Reapplies the marker after the setting changes, without waiting for a sync. */
+  async function applyMarkers(marked: boolean): Promise<void> {
+    if (disposed) return
+    try {
+      const view = await scan()
+      if (disposed || markerOn() !== marked) return
+      await applyTitles(view, marked)
+    } catch (error) {
+      if (!disposed) warnOnce("marker", errorText(error))
+    }
+  }
+
   async function scan(): Promise<PortableScanView> {
     const result = (await rpcReady(() =>
       context.client.rpc(Portable).scan({}, { location: workspaceLocation() }),
@@ -140,7 +184,13 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       entries: PortableEntry[]
     }
 
-    const rows = (result.entries ?? []).map<PortableRow>((entry) => {
+    const entries = result.entries ?? []
+    portableIDs.clear()
+    for (const entry of entries) {
+      if (entry.status !== "invalid") portableIDs.add(entry.sessionID)
+    }
+
+    const rows = entries.map<PortableRow>((entry) => {
       if (entry.status === "invalid") return { entry, status: "invalid" }
       const local = context.data.session.get(entry.sessionID)
       return {
@@ -158,13 +208,16 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   }
 
   async function exportSession(sessionID: string): Promise<PortableTransfer> {
-    const data = await context.client.experimental.session.export({
+    const data = (await context.client.experimental.session.export({
       sessionID,
       sanitize: sanitize(),
-    })
-    // The client returns the native transfer; the local type narrows the
-    // fields the plugin relies on and keeps the rest in the index signature.
-    return data as unknown as PortableTransfer
+    })) as unknown as PortableTransfer
+
+    // The marker belongs to this PC's display setting, never to the shared
+    // file. Two machines can then differ without rewriting each other's titles.
+    const title = unmarkPortableTitle(data.info.title)
+    if (title === data.info.title) return data
+    return { ...data, info: { ...data.info, title } }
   }
 
   async function importSession(data: PortableTransfer): Promise<string> {
@@ -183,6 +236,8 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       input as unknown as ImportInput,
     )
     await context.data.session.sync(imported.id)
+    portableIDs.add(imported.id)
+    await applyTitle(imported.id)
     return imported.id
   }
 
@@ -202,6 +257,9 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       if (!session) throw new Error("The conversation is not loaded")
       if (session.parentID) throw new Error("Only root conversations can be portable")
 
+      // Mark before exporting so the session update and the file timestamp
+      // describe the same moment; the export strips the marker from the file.
+      await applyTitle(sessionID)
       const data = await exportSession(sessionID)
       const written = (await context.client.rpc(Portable).write(
         {
@@ -210,6 +268,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         },
         { location: workspaceLocation() },
       )) as { path: string }
+      portableIDs.add(sessionID)
       await updateSyncState((draft) => {
         draft[sessionID] = nextState(data.info.time.updated, data.info.time.updated)
       })
@@ -236,6 +295,8 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
       await updateSyncState((draft) => {
         delete draft[row.entry.sessionID]
       })
+      portableIDs.delete(row.entry.sessionID)
+      await applyTitle(row.entry.sessionID, false)
       return {
         warning: result.removed ? undefined : "There was no portable file to remove",
       }
@@ -382,7 +443,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     if (!session) throw new Error("The conversation is not loaded")
     assertReplaceable(row)
 
-    const title = session.title?.trim() || "Untitled conversation"
+    const title = unmarkPortableTitle(session.title)?.trim() || "Untitled conversation"
     const fork = await context.client.session.fork({ sessionID: row.entry.sessionID })
     try {
       await context.client.session.update({
@@ -464,6 +525,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     }
 
     const fresh = await scan()
+    await applyTitles(fresh)
     ensureTabs(fresh)
     return { scan: fresh, imported, pushed, conflicts, errors }
   }
@@ -518,6 +580,7 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
         }
       }
     }
+    await applyTitles(fresh)
     ensureTabs(fresh)
   }
 
@@ -575,6 +638,37 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
     schedule(event.data.sessionID)
   })
 
+  // A generated title arrives as a rename after the first turn. Mark it then,
+  // without scanning the workspace on every rename.
+  const offRenamed = context.data.on("session.renamed", (event) => {
+    if (disposed || !enabled() || !markerOn()) return
+    const sessionID = event.data.sessionID
+    if (!portableIDs.has(sessionID)) return
+
+    const session = context.data.session.get(sessionID)
+    if (!session || session.parentID) return
+
+    const title = markPortableTitle(event.data.title)
+    if (!title || title === event.data.title) return
+    void context.client.session.update({ sessionID, title }).catch(() => {})
+  })
+
+  // Changing Title marker in /tweaks applies at once, including the sessions
+  // already open. Deferring skips the initial run; startup sync handles that.
+  const stopMarkerEffect = createRoot((stop) => {
+    createEffect(
+      on(
+        markerOn,
+        (marked, previous) => {
+          if (previous === undefined) return
+          void applyMarkers(marked)
+        },
+        { defer: true },
+      ),
+    )
+    return stop
+  })
+
   const startupTimer = setTimeout(() => {
     void startupSync().catch((error) => warnOnce("startup", errorText(error)))
   }, 500)
@@ -582,6 +676,8 @@ export function startPortable(context: Context, store: SettingsStore): PortableC
   function dispose(): void {
     disposed = true
     off()
+    offRenamed()
+    stopMarkerEffect()
     clearTimeout(startupTimer)
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()

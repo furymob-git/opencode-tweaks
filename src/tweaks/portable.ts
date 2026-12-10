@@ -47,6 +47,15 @@ export const portableTweak = defineTweak({
       default: false,
     },
     {
+      id: "marker",
+      title: "Title marker",
+      description:
+        "Prefix portable conversation titles with a diamond so they stand out in tabs and lists.",
+      category: "Display",
+      kind: "boolean",
+      default: true,
+    },
+    {
       id: "tabs",
       title: "Keep in tabs",
       description:

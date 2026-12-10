@@ -302,7 +302,9 @@ running one is refused, and a recovery copy is written before a replacement star
 
 The file is a full session transcript, including tool output and file contents. Turn `Sanitize` on to redact sensitive
 data before writing, or keep the repository private. `Startup sync` and `Auto export` control the two automatic steps,
-and `Keep in tabs` controls the tab placement. `Enabled` removes the command, the startup sync, and the idle export.
+and `Keep in tabs` controls the tab placement. `Title marker` prefixes portable conversation titles with a diamond in
+tabs and session lists; it is display-only and never reaches the file. `Enabled` removes the command, the startup sync,
+and the idle export.
 
 Only root conversations can be portable. The native export does not include subagent sessions, and a conversation with
 subagent sessions is not replaced automatically.
