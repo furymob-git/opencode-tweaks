@@ -358,7 +358,7 @@ describe("portableTweak", () => {
       startup: true,
       auto: true,
       sinceSummary: true,
-      sanitize: false,
+      sanitize: true,
       anonymize: true,
       keepUnlocked: true,
       marker: true,
