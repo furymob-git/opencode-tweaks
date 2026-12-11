@@ -69,11 +69,20 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
     }
   }
 
+  // A portable session lives in a subdirectory and is served by its own plugin
+  // instance. The RPC must target that instance, not the TUI workspace, or the
+  // gate stays off for the request that needs it.
+  function sessionDirectory(sessionID: string | undefined): string {
+    const location = sessionID ? context.data.session.get(sessionID)?.location : undefined
+    return location?.directory ?? workspaceDirectory(context)
+  }
+
   // Calls are serialized so a slow `false` cannot land after a newer `true`.
   let configuring: Promise<void> = Promise.resolve()
 
   function configure(): Promise<void> {
     const sessionID = activeSession()
+    const locationDirectory = sessionDirectory(sessionID)
     // Only ask while the strip can use the estimate: an armed command turn or
     // any turn in auto mode. Unarmed turns spend no prompt tokens.
     const next =
@@ -91,7 +100,7 @@ export function startProgress(context: Context, store: SettingsStore): ProgressC
           .rpc(Progress)
           .configure(
             { estimate: next, sessionID: next ? sessionID : undefined, updates },
-            { location: { directory } },
+            { location: { directory: locationDirectory } },
           )
       } catch {
         // A plugin reload drops the RPC; the next turn start retries it.
