@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest"
 import plugin from "./index"
-import { PROGRESS_INSTRUCTION, PROGRESS_TOOL_INSTRUCTION } from "./progress/feedback"
+import {
+  PROGRESS_INSTRUCTION,
+  PROGRESS_TOOL_INSTRUCTION,
+  PROGRESS_TOOL_REMINDER,
+} from "./progress/feedback"
 import { Portable, Progress, Quota } from "./rpc"
 
 type PluginContext = Parameters<typeof plugin.setup>[0]
 
-type HookCallback = (request: {
+type HookRequest = {
   sessionID: string
   system: Array<{ type: "text"; text: string }>
-}) => void | Promise<void>
+  messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }>
+}
+
+type HookCallback = (request: HookRequest) => void | Promise<void>
 
 function harness() {
   let configure: ((input: unknown) => Promise<unknown>) | undefined
@@ -81,15 +88,41 @@ describe("server setup", () => {
     expect(test.disposals).toEqual(["hook:context", Progress.id, Portable.id, Quota.id])
   })
 
-  it("forwards the selected update mode", async () => {
+  it("repeats the tool rule in the current user message", async () => {
     const test = harness()
     const cleanup = await plugin.setup(test.context)
 
     await test.configure()?.({ estimate: true, sessionID: "ses_one", updates: "tools" })
-    const request = { sessionID: "ses_one", system: [{ type: "text" as const, text: "base" }] }
+    const request = {
+      sessionID: "ses_one",
+      system: [{ type: "text" as const, text: "base" }],
+      messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    }
+    await test.hook()?.(request)
     await test.hook()?.(request)
 
     expect(request.system.map((part) => part.text)).toEqual(["base", PROGRESS_TOOL_INSTRUCTION])
+    expect(request.messages?.[0]?.content).toEqual([
+      { type: "text", text: "hello" },
+      { type: "text", text: PROGRESS_TOOL_REMINDER },
+    ])
+    await cleanup?.()
+  })
+
+  it("keeps the user message clean in replies mode", async () => {
+    const test = harness()
+    const cleanup = await plugin.setup(test.context)
+
+    await test.configure()?.({ estimate: true, sessionID: "ses_one" })
+    const request = {
+      sessionID: "ses_one",
+      system: [{ type: "text" as const, text: "base" }],
+      messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    }
+    await test.hook()?.(request)
+
+    expect(request.system.map((part) => part.text)).toEqual(["base", PROGRESS_INSTRUCTION])
+    expect(request.messages?.[0]?.content).toEqual([{ type: "text", text: "hello" }])
     await cleanup?.()
   })
 

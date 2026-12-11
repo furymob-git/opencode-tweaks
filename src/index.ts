@@ -2,7 +2,11 @@ import { Plugin } from "@opencode/plugin"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
-import { createFeedbackGate, type ProgressUpdates } from "./progress/feedback"
+import {
+  createFeedbackGate,
+  PROGRESS_TOOL_REMINDER,
+  type ProgressUpdates,
+} from "./progress/feedback"
 import { readQuotas } from "./quota/service"
 import { Portable, Progress, Quota } from "./rpc"
 
@@ -43,8 +47,19 @@ export default Plugin.define({
             const instruction = feedback.instruction(request.sessionID)
             if (!instruction) return
             // The hook may run more than once for the same request array.
-            if (request.system.some((part) => part.text === instruction)) return
-            request.system.push({ type: "text", text: instruction })
+            if (!request.system.some((part) => part.text === instruction))
+              request.system.push({ type: "text", text: instruction })
+            if (!feedback.toolMode()) return
+            // The tool status rule is easy to lose at the point of a tool
+            // call, so repeat it in the turn's user message. That message is
+            // only on the request, never written to the session.
+            const lastUser = request.messages.findLast((message) => message.role === "user")
+            const content = lastUser?.content as Array<{ type: string; text?: string }> | undefined
+            if (
+              content?.some((part) => part.type === "text" && part.text === PROGRESS_TOOL_REMINDER)
+            )
+              return
+            content?.push({ type: "text", text: PROGRESS_TOOL_REMINDER })
           })
         : undefined
 
