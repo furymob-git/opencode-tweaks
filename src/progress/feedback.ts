@@ -16,7 +16,15 @@ export const PROGRESS_INSTRUCTION =
   'Prefix every visible reply with this exact hidden link on its own line: `[\u200B](\u200B "N")`, where N is your completion 0-99. It renders as nothing; put the reply on the next line, never the link alone.'
 
 export const PROGRESS_TOOL_INSTRUCTION =
-  'Prefix every visible reply with this exact hidden link on its own line: `[\u200B](\u200B "N")`, where N is your completion 0-99. It renders as nothing; put the reply on the next line, never the link alone. Before every tool call, write one short visible status line that starts with the same link, such as "Working".'
+  'Prefix every visible reply with this exact hidden link on its own line: `[\u200B](\u200B "N")`, where N is your completion 0-99. It renders as nothing; put the reply on the next line, never the link alone. Every assistant message that calls a tool must start its visible text with the same link followed by a short status, for example `[\u200B](\u200B "45") Working`. Never call a tool without it.'
+
+/**
+ * The system copy defines the exact format; this short copy rides in the
+ * turn's user message, where the model is about to choose a tool, so it does
+ * not lose the rule in a long tool loop.
+ */
+export const PROGRESS_TOOL_REMINDER =
+  "Before each tool call, start the visible text with the hidden progress link and a short status."
 
 export type ProgressUpdates = "replies" | "tools"
 
@@ -32,23 +40,32 @@ export interface FeedbackGate {
   instruction(sessionID: string): string | undefined
   /** The server-side switch the TUI drives through RPC. */
   configure(enabled: boolean, sessionID?: string, updates?: ProgressUpdates): void
+  /** Whether the tool status rule is the selected update mode. */
+  toolMode(): boolean
 }
 
 /**
- * The gate is scoped to one session at a time, so subagents and background
- * sessions never receive the instruction. Enabling it without a session is a
- * no-op; the next turn start sends both values again.
+ * The gate is scoped to the sessions the user armed, so subagents and
+ * background sessions never receive the instruction by accident. A session is
+ * added or removed on its own, which lets several tabs keep their own gate at
+ * the same time. Enabling it without a session is a no-op; disabling it
+ * without a session clears every gate.
  */
 export function createFeedbackGate(): FeedbackGate {
-  let active: string | undefined
+  const active = new Set<string>()
   let updates: ProgressUpdates = "replies"
 
   return {
-    instruction: (sessionID) =>
-      active !== undefined && active === sessionID ? instructionFor(updates) : undefined,
+    instruction: (sessionID) => (active.has(sessionID) ? instructionFor(updates) : undefined),
     configure: (enabled, sessionID, nextUpdates = "replies") => {
-      active = enabled ? sessionID : undefined
       updates = nextUpdates === "tools" ? "tools" : "replies"
+      if (sessionID === undefined) {
+        if (!enabled) active.clear()
+        return
+      }
+      if (enabled) active.add(sessionID)
+      else active.delete(sessionID)
     },
+    toolMode: () => updates === "tools",
   }
 }

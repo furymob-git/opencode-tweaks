@@ -6,7 +6,9 @@ import { startProgress } from "./progress-sync"
 import type { SettingsStore } from "./settings"
 import type { SettingValue } from "./types"
 
-function harness(options: { sessionDirectory?: string | null } = {}) {
+function harness(
+  options: { sessionDirectory?: string | null; sessions?: Record<string, string | null> } = {},
+) {
   const settings: Record<string, SettingValue> = Object.fromEntries(
     progressTweak.settings.map((setting) => [setting.id, setting.default]),
   )
@@ -30,17 +32,24 @@ function harness(options: { sessionDirectory?: string | null } = {}) {
   const toast = { show: vi.fn() }
   const sessionDirectory =
     options.sessionDirectory === undefined ? "C:/repo/.opencode/portable" : options.sessionDirectory
+  const sessions = options.sessions ?? { ses_one: sessionDirectory }
+  const route: { sessionID: string | undefined } = { sessionID: "ses_one" }
 
   const context = {
     location: { directory: "C:/repo" },
     ui: {
-      router: { current: () => ({ type: "session", sessionID: "ses_one" }) },
+      router: {
+        current: () =>
+          route.sessionID ? { type: "session", sessionID: route.sessionID } : { type: "home" },
+      },
       toast,
     },
     data: {
       session: {
-        get: () =>
-          sessionDirectory === null ? undefined : { location: { directory: sessionDirectory } },
+        get: (id: string) => {
+          const directory = sessions[id]
+          return directory ? { location: { directory } } : undefined
+        },
         status: () => "running",
       },
       on: (type: string, handler: (event: unknown) => void) => {
@@ -68,7 +77,7 @@ function harness(options: { sessionDirectory?: string | null } = {}) {
     },
   } as unknown as Context
 
-  return { context, store, calls, locations, settings, handlers, toast }
+  return { context, store, calls, locations, settings, handlers, toast, route, sessions }
 }
 
 describe("startProgress estimate gate", () => {
@@ -79,7 +88,7 @@ describe("startProgress estimate gate", () => {
     await controller.configure()
     expect(test.calls.at(-1)).toEqual({
       estimate: false,
-      sessionID: undefined,
+      sessionID: "ses_one",
       updates: "replies",
     })
 
@@ -98,7 +107,7 @@ describe("startProgress estimate gate", () => {
     await controller.configure()
     expect(test.calls.at(-1)).toEqual({
       estimate: false,
-      sessionID: undefined,
+      sessionID: "ses_one",
       updates: "replies",
     })
 
@@ -129,7 +138,7 @@ describe("startProgress estimate gate", () => {
     await controller.configure()
     expect(test.calls.at(-1)).toEqual({
       estimate: false,
-      sessionID: undefined,
+      sessionID: "ses_one",
       updates: "replies",
     })
 
@@ -144,7 +153,7 @@ describe("startProgress estimate gate", () => {
     await controller.configure()
     expect(test.calls.at(-1)).toEqual({
       estimate: false,
-      sessionID: undefined,
+      sessionID: "ses_one",
       updates: "tools",
     })
 
@@ -181,6 +190,59 @@ describe("startProgress estimate gate", () => {
     await controller.configure()
 
     expect(test.locations.at(-1)).toEqual({ location: { directory: "C:/repo" } })
+
+    controller.dispose()
+  })
+
+  it("keeps an armed background session when another tab is on screen", async () => {
+    const test = harness({
+      sessions: { ses_one: "C:/repo/one", ses_two: "C:/repo/two" },
+    })
+    const controller = startProgress(test.context, test.store)
+
+    test.route.sessionID = "ses_one"
+    controller.toggle()
+    await controller.configure()
+
+    test.route.sessionID = "ses_two"
+    await controller.configure()
+
+    expect(test.calls.slice(-2)).toEqual([
+      { estimate: true, sessionID: "ses_one", updates: "replies" },
+      { estimate: false, sessionID: "ses_two", updates: "replies" },
+    ])
+    expect(test.locations.slice(-2)).toEqual([
+      { location: { directory: "C:/repo/one" } },
+      { location: { directory: "C:/repo/two" } },
+    ])
+    expect(controller.armed("ses_one")).toBe(true)
+
+    controller.dispose()
+  })
+
+  it("removes only the session that was disarmed", async () => {
+    const test = harness({
+      sessions: { ses_one: "C:/repo/one", ses_two: "C:/repo/two" },
+    })
+    const controller = startProgress(test.context, test.store)
+
+    test.route.sessionID = "ses_one"
+    controller.toggle()
+    test.route.sessionID = "ses_two"
+    controller.toggle()
+    await controller.configure()
+    expect(controller.armed("ses_one")).toBe(true)
+    expect(controller.armed("ses_two")).toBe(true)
+
+    controller.toggle()
+    await controller.configure()
+
+    expect(test.calls.slice(-2)).toEqual([
+      { estimate: true, sessionID: "ses_one", updates: "replies" },
+      { estimate: false, sessionID: "ses_two", updates: "replies" },
+    ])
+    expect(controller.armed("ses_one")).toBe(true)
+    expect(controller.armed("ses_two")).toBe(false)
 
     controller.dispose()
   })
