@@ -3,6 +3,8 @@ import type { Context } from "@opencode/plugin/tui/context"
 import { CliRenderEvents, type ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { type Accessor, createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { autoTweak } from "./auto"
+import type { AutoController } from "./auto-sync"
 import { InfoPanel } from "./info-panel"
 import { type InfoSection, infoSections } from "./info-sections"
 import { filterRows, groupRows, type MenuRow, moveRow, orderedRows } from "./menu-model"
@@ -39,6 +41,7 @@ type View =
 export interface TweaksServices {
   readonly portable: PortableController
   readonly progress: ProgressController
+  readonly auto: AutoController
 }
 
 type DisplayRow =
@@ -115,11 +118,13 @@ function TweaksDialog(props: DialogProps) {
     if (next === undefined) return
     await props.store.set(tweak, setting, next)
     if (tweak.id === progressTweak.id) void props.services.progress.configure()
+    if (tweak.id === autoTweak.id) void props.services.auto.configure()
   }
 
   async function resetSetting(tweak: Tweak, setting: TweakSetting) {
     await props.store.reset(tweak, setting)
     if (tweak.id === progressTweak.id) void props.services.progress.configure()
+    if (tweak.id === autoTweak.id) void props.services.auto.configure()
   }
 
   async function run(action: () => void | Promise<void>) {

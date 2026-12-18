@@ -1,4 +1,7 @@
 import { Plugin } from "@opencode/plugin"
+import { archiveAutoChild } from "./auto/history-sync"
+import { applyPolicy, defaultPolicy } from "./auto/policy"
+import { startAutoAgents } from "./auto/roles"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
@@ -8,7 +11,7 @@ import {
   type ProgressUpdates,
 } from "./progress/feedback"
 import { readQuotas } from "./quota/service"
-import { Portable, Progress, Quota } from "./rpc"
+import { Auto, Portable, Progress, Quota } from "./rpc"
 
 export default Plugin.define({
   id: "opencode-tweaks",
@@ -16,6 +19,35 @@ export default Plugin.define({
     const portable = createPortableStore(context.location.directory)
     const vault = createPasswordVault()
     const feedback = createFeedbackGate()
+    const autoAgents = startAutoAgents(context)
+    let autoPolicy = defaultPolicy()
+
+    // A finished subagent of an Auto turn leaves the history; the root and
+    // every other session stay exactly where they are.
+    const autoHistory = context.session
+      ? await context.session
+          .hook("experimental.idle", async ({ sessionID }) => {
+            if (autoPolicy.subagentHistory !== "archive") return
+            await archiveAutoChild(context, sessionID).catch(() => {})
+          })
+          .catch(() => undefined)
+      : undefined
+
+    const auto = await context.rpc.register(Auto, {
+      configure: async (input) => {
+        autoPolicy = applyPolicy(autoPolicy, input)
+        await autoAgents.apply(autoPolicy)
+        return { ok: true }
+      },
+      status: async () => ({
+        enabled: autoPolicy.enabled,
+        profile: autoPolicy.profile,
+        agents: [...autoAgents.team()].map(([role, model]) => ({
+          role,
+          model: model ? `${model.providerID}/${model.id}` : "",
+        })),
+      }),
+    })
 
     const quota = await context.rpc.register(Quota, {
       snapshot: async (input, call) => {
@@ -144,6 +176,9 @@ export default Plugin.define({
       await feedbackHook?.dispose()
       await progress.dispose()
       await portableRegistration.dispose()
+      await auto.dispose()
+      await autoHistory?.dispose()
+      await autoAgents.dispose()
       await quota.dispose()
     }
   },

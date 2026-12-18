@@ -1,0 +1,257 @@
+import { type AutoModel, type ModelNeed, modelPool, pickModel } from "./models"
+import type { AutoPolicy } from "./policy"
+
+/**
+ * The parts of the host agent editor Auto uses. Declared structurally so the
+ * module never imports a private path; the public editor satisfies it.
+ */
+export interface AutoAgent {
+  id: string
+  name: string
+  mode: "primary" | "subagent" | "all"
+  hidden: boolean
+  description?: string
+  system?: string
+  model?: { providerID: string; id: string; variant?: string }
+  permissions: Array<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>
+  steps?: number
+}
+
+export interface AutoAgentEditor {
+  list(): readonly AutoAgent[]
+  get(id: string): AutoAgent | undefined
+  update(id: string, update: (agent: AutoAgent) => void): void
+  remove(id: string): void
+}
+
+export interface AutoAgentContext {
+  readonly agent: {
+    transform(callback: (editor: AutoAgentEditor) => void): Promise<{ dispose(): Promise<void> }>
+  }
+  readonly model: {
+    list(): Promise<{ data: readonly unknown[] }>
+  }
+}
+
+export interface AutoAgentDefinition {
+  readonly id: string
+  readonly title: string
+  readonly mode: "primary" | "subagent"
+  readonly hidden: boolean
+  readonly description: string
+  readonly system: string
+  readonly need: ModelNeed
+  readonly steps: number
+  readonly template: readonly string[]
+  readonly deny: readonly string[]
+}
+
+const ENV_DENY = { action: "read", resource: "*.env*", effect: "deny" as const }
+const EXTERNAL_DENY = { action: "external_directory", resource: "*", effect: "deny" as const }
+
+/**
+ * The roster is fixed: one conductor and five roles with stable prompts and
+ * permissions. The team composition changes per task, not these definitions.
+ * Every prompt is static so the cached prefix never moves.
+ */
+export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
+  {
+    id: "auto",
+    title: "Auto",
+    mode: "primary",
+    hidden: false,
+    description: "Conducts a team of subagents: plans, routes models, delegates and verifies.",
+    system:
+      "You are Auto, the conductor. You never edit files yourself. Decide the task size first: a trivial task goes to one worker, a large one gets context, a plan, parallel workers and a review. Delegate through the subagent tool, naming the role: auto-scout for context, auto-planner for a task graph, auto-worker for every edit, auto-reviewer for a diff, auto-integrator for a merge. Give a precise brief: goal, owned files, acceptance criteria and verification commands. Keep your own context small: point to paths instead of pasting files. Finish with a short report: what changed, tests, cost and anything blocked.",
+    need: { tools: true, context: 32_000 },
+    steps: 24,
+    template: ["build", "plan"],
+    deny: ["edit", "write", "patch", "bash", "shell"],
+  },
+  {
+    id: "auto-scout",
+    title: "Auto Scout",
+    mode: "subagent",
+    hidden: false,
+    description: "Maps the repository and returns a compact context pack.",
+    system:
+      'You are the Auto scout. Map the repository for one question: the files, symbols, commands and tests that matter. Return a compact JSON pack: {"files":[{"path":"...","why":"...","symbols":["..."],"excerpts":[{"range":"10-40","text":"..."}]}],"notes":["..."],"commands":{"test":"...","typecheck":"..."}}. Never edit files. Prefer grep and glob over reading whole files, and stay inside the token budget.',
+    need: { tools: true, context: 64_000 },
+    steps: 12,
+    template: ["explore", "general"],
+    deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
+  },
+  {
+    id: "auto-planner",
+    title: "Auto Planner",
+    mode: "subagent",
+    hidden: false,
+    description: "Turns a goal and a context pack into a verifiable task graph.",
+    system:
+      'You are the Auto planner. Given a goal and a context pack, return only strict JSON: {"goal":"...","size":"small|medium|large","needsPlan":true,"tasks":[{"id":"t1","title":"...","kind":"research|edit|verify|review","files":["src/a.ts"],"deps":[],"role":"worker","acceptance":"...","verify":["npm test -- a.test.ts"],"isolation":"worktree"}]}. Assign every file to one task, add dependencies when two tasks touch the same file, and keep only tasks that can be verified. No prose outside the JSON.',
+    need: { context: 24_000 },
+    steps: 4,
+    template: ["plan", "general"],
+    deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
+  },
+  {
+    id: "auto-worker",
+    title: "Auto Worker",
+    mode: "subagent",
+    hidden: false,
+    description: "Implements one isolated task and runs its checks.",
+    system:
+      'You are the Auto worker. Implement exactly one task in your worktree. Read the brief and the relevant files, make the smallest correct change, and run the verification commands. Never touch files outside the task\'s ownership and never spawn another agent. Return only JSON: {"status":"done|blocked","summary":"...","files":["..."],"tests":{"command":"...","passed":true},"blockers":["..."]}.',
+    need: { tools: true, context: 64_000 },
+    steps: 40,
+    template: ["general", "build"],
+    deny: ["subagent"],
+  },
+  {
+    id: "auto-reviewer",
+    title: "Auto Reviewer",
+    mode: "subagent",
+    hidden: false,
+    description: "Reviews one diff against its acceptance criteria.",
+    system:
+      'You are the Auto reviewer. Review one diff against its acceptance criteria. Look for bugs, security issues, dead code and scope creep. Do not edit files. Return only JSON: {"verdict":"pass|fail","findings":[{"file":"...","line":1,"severity":"blocker|major|minor","issue":"...","fix":"..."}],"tests":"..."}. Be specific and short.',
+    need: { tools: true, context: 64_000 },
+    steps: 10,
+    template: ["oracle", "general"],
+    deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
+  },
+  {
+    id: "auto-integrator",
+    title: "Auto Integrator",
+    mode: "subagent",
+    hidden: false,
+    description: "Merges finished branches and runs the combined checks.",
+    system:
+      'You are the Auto integrator. Merge one branch at a time into the integration worktree. Rebase first, run the affected checks, and resolve only the conflicts you understand. Regenerate lockfiles with the package manager, never by hand. Return only JSON: {"status":"merged|conflict|failed","merged":["..."],"conflicts":["..."],"files":["..."],"tests":"..."}. Never push.',
+    need: { tools: true, context: 48_000 },
+    steps: 24,
+    template: ["build", "general"],
+    deny: ["subagent"],
+  },
+]
+
+function cloneData(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value
+  if (Array.isArray(value)) return value.map(cloneData)
+
+  const copy: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    copy[key] = typeof entry === "function" ? entry : cloneData(entry)
+  }
+  return copy
+}
+
+function templateFor(
+  editor: AutoAgentEditor,
+  definition: AutoAgentDefinition,
+): AutoAgent | undefined {
+  for (const id of definition.template) {
+    const found = editor.get(id)
+    if (found) return found
+  }
+  const list = editor.list().filter((agent) => !agent.id.startsWith("auto"))
+  return (
+    list.find((agent) => agent.mode === definition.mode) ??
+    list.find((agent) => agent.mode === "all") ??
+    list[0]
+  )
+}
+
+function permissionsFor(definition: AutoAgentDefinition): AutoAgent["permissions"] {
+  return [
+    { action: "*", resource: "*", effect: "allow" },
+    EXTERNAL_DENY,
+    ENV_DENY,
+    ...definition.deny.map((action) => ({
+      action,
+      resource: "*",
+      effect: "deny" as const,
+    })),
+  ]
+}
+
+/** The model chosen for each role this configuration. */
+export type AutoTeam = ReadonlyMap<string, AutoModel | undefined>
+
+/** Picks one model per role from the pool, under the profile's hard filters. */
+export function resolveTeam(models: readonly AutoModel[], policy: AutoPolicy): AutoTeam {
+  const team = new Map<string, AutoModel | undefined>()
+  for (const definition of AUTO_AGENTS) {
+    team.set(definition.id, pickModel(models, definition.need, { profile: policy.profile }))
+  }
+  return team
+}
+
+/** Writes the team into the editor, or removes it when Auto is off. */
+export function applyTeam(editor: AutoAgentEditor, team: AutoTeam, enabled: boolean): void {
+  for (const definition of AUTO_AGENTS) {
+    if (!enabled) {
+      editor.remove(definition.id)
+      continue
+    }
+
+    const model = team.get(definition.id)
+    editor.update(definition.id, (agent) => {
+      if (!agent) return
+
+      const template = templateFor(editor, definition)
+      if (template) Object.assign(agent, cloneData(template))
+
+      agent.id = definition.id
+      agent.name = definition.title
+      agent.mode = definition.mode
+      agent.hidden = definition.hidden
+      agent.description = definition.description
+      agent.system = definition.system
+      agent.permissions = permissionsFor(definition)
+      agent.steps = definition.steps
+      if (model) {
+        agent.model = { providerID: model.providerID, id: model.id }
+      }
+    })
+  }
+}
+
+export interface AutoAgents {
+  /** Applies a policy to the host registry. Serialized, last call wins. */
+  apply(policy: AutoPolicy): Promise<void>
+  /** The model chosen per role by the last applied policy. */
+  team(): AutoTeam
+  dispose(): Promise<void>
+}
+
+/** Owns the agent registration and keeps it in sync with the policy. */
+export function startAutoAgents(context: AutoAgentContext): AutoAgents {
+  let registration: { dispose(): Promise<void> } | undefined
+  let team: AutoTeam = new Map()
+  let pending: Promise<void> = Promise.resolve()
+
+  async function applyNow(policy: AutoPolicy): Promise<void> {
+    await registration?.dispose()
+    registration = undefined
+
+    const listed = await context.model.list()
+    team = resolveTeam(modelPool(listed.data), policy)
+
+    registration = await context.agent.transform((editor) => {
+      applyTeam(editor, team, policy.enabled)
+    })
+  }
+
+  return {
+    apply(policy) {
+      pending = pending.then(() => applyNow(policy)).catch(() => {})
+      return pending
+    },
+    team: () => team,
+    async dispose() {
+      await registration?.dispose()
+      registration = undefined
+    },
+  }
+}

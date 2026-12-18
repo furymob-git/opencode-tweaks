@@ -1,3 +1,4 @@
+import { autoTweak } from "./auto"
 import { costTweak } from "./cost"
 import { limitsTweak } from "./limits"
 import { modelTweak } from "./model"
@@ -21,6 +22,7 @@ export const tweaks: readonly Tweak[] = [
   modelTweak,
   progressTweak,
   portableTweak,
+  autoTweak,
 ]
 
 export function findTweak(id: string): Tweak | undefined {

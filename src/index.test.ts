@@ -5,7 +5,7 @@ import {
   PROGRESS_TOOL_INSTRUCTION,
   PROGRESS_TOOL_REMINDER,
 } from "./progress/feedback"
-import { Portable, Progress, Quota } from "./rpc"
+import { Auto, Portable, Progress, Quota } from "./rpc"
 
 type PluginContext = Parameters<typeof plugin.setup>[0]
 
@@ -17,10 +17,59 @@ type HookRequest = {
 
 type HookCallback = (request: HookRequest) => void | Promise<void>
 
+interface TestAgent {
+  id: string
+  name: string
+  mode: "primary" | "subagent" | "all"
+  hidden: boolean
+  permissions: Array<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>
+  [key: string]: unknown
+}
+
+const freeModel = {
+  providerID: "free-provider",
+  id: "free-big",
+  name: "Free Big",
+  capabilities: { tools: true, input: ["text"], output: ["text"] },
+  cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }],
+  limit: { context: 200_000, output: 8_000 },
+  variants: [],
+  time: { released: 10 },
+}
+
 function harness() {
   let configure: ((input: unknown) => Promise<unknown>) | undefined
+  let autoConfigure: ((input: unknown) => Promise<unknown>) | undefined
+  let autoStatus: ((input: unknown) => Promise<unknown>) | undefined
   let contextHook: HookCallback | undefined
   const disposals: string[] = []
+
+  const agents = new Map<string, TestAgent>(
+    (
+      [
+        { id: "build", name: "Build", mode: "primary" },
+        { id: "general", name: "General", mode: "subagent" },
+      ] satisfies Array<Pick<TestAgent, "id" | "name" | "mode">>
+    ).map((agent) => [
+      agent.id,
+      { ...agent, hidden: false, permissions: [{ action: "*", resource: "*", effect: "allow" }] },
+    ]),
+  )
+
+  const editor = {
+    list: () => [...agents.values()],
+    get: (id: string) => agents.get(id),
+    update: (id: string, update: (agent: TestAgent) => void) => {
+      const agent =
+        agents.get(id) ??
+        ({ id, name: id, mode: "all", hidden: false, permissions: [] } satisfies TestAgent)
+      agents.set(id, agent)
+      update(agent)
+    },
+    remove: (id: string) => {
+      agents.delete(id)
+    },
+  }
 
   const context = {
     location: { directory: "C:/repo" },
@@ -29,6 +78,10 @@ function harness() {
         if (definition.id === Progress.id) {
           configure = methods.configure as (input: unknown) => Promise<unknown>
         }
+        if (definition.id === Auto.id) {
+          autoConfigure = methods.configure as (input: unknown) => Promise<unknown>
+          autoStatus = methods.status as (input: unknown) => Promise<unknown>
+        }
         return {
           dispose: async () => {
             disposals.push(definition.id)
@@ -36,7 +89,26 @@ function harness() {
         }
       },
     },
+    agent: {
+      transform: async (callback: (input: typeof editor) => void) => {
+        callback(editor)
+        return {
+          dispose: async () => {
+            disposals.push("agent:transform")
+          },
+        }
+      },
+    },
+    model: {
+      list: async () => ({ location: { directory: "C:/repo" }, data: [freeModel] }),
+    },
+    event: {
+      subscribe: () => (async function* () {})(),
+    },
     session: {
+      list: async () => [],
+      get: async () => undefined,
+      update: async () => {},
       hook: async (name: string, callback: HookCallback) => {
         if (name === "context") contextHook = callback
         return {
@@ -51,7 +123,10 @@ function harness() {
   return {
     context,
     disposals,
+    agents,
     configure: () => configure,
+    autoConfigure: () => autoConfigure,
+    autoStatus: () => autoStatus,
     hook: () => contextHook,
   }
 }
@@ -85,7 +160,14 @@ describe("server setup", () => {
     expect(off.system.map((part) => part.text)).toEqual(["base"])
 
     await cleanup?.()
-    expect(test.disposals).toEqual(["hook:context", Progress.id, Portable.id, Quota.id])
+    expect(test.disposals).toEqual([
+      "hook:context",
+      Progress.id,
+      Portable.id,
+      Auto.id,
+      "hook:experimental.idle",
+      Quota.id,
+    ])
   })
 
   it("repeats the tool rule in the current user message", async () => {
@@ -123,6 +205,36 @@ describe("server setup", () => {
 
     expect(request.system.map((part) => part.text)).toEqual(["base", PROGRESS_INSTRUCTION])
     expect(request.messages?.[0]?.content).toEqual([{ type: "text", text: "hello" }])
+    await cleanup?.()
+  })
+
+  it("registers the Auto team on configure and reports it", async () => {
+    const test = harness()
+    const cleanup = await plugin.setup(test.context)
+
+    await test.autoConfigure()?.({ enabled: true, profile: "free" })
+
+    expect(test.agents.get("auto")?.mode).toBe("primary")
+    expect(test.agents.get("auto-worker")?.mode).toBe("subagent")
+    expect(test.agents.get("auto-worker")?.model).toEqual({
+      providerID: "free-provider",
+      id: "free-big",
+    })
+
+    const status = (await test.autoStatus()?.({})) as {
+      enabled: boolean
+      profile: string
+      agents: Array<{ role: string; model: string }>
+    }
+    expect(status).toMatchObject({ enabled: true, profile: "free" })
+    expect(status.agents).toContainEqual({
+      role: "auto-worker",
+      model: "free-provider/free-big",
+    })
+
+    await test.autoConfigure()?.({ enabled: false })
+    expect(test.agents.has("auto")).toBe(false)
+
     await cleanup?.()
   })
 
