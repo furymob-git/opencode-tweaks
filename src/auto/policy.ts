@@ -1,0 +1,64 @@
+import { type AutoProfile, isAutoProfile } from "./models"
+
+export type PlanFirst = "auto" | "always" | "never"
+export type ParallelSetting = "auto" | 1 | 2 | 3 | 4 | 5 | 6
+export type SubagentHistory = "keep" | "archive"
+
+/** What the TUI last told the server about Auto. */
+export interface AutoPolicy {
+  readonly enabled: boolean
+  readonly profile: AutoProfile
+  readonly planFirst: PlanFirst
+  readonly maxParallel: ParallelSetting
+  readonly subagentHistory: SubagentHistory
+}
+
+export function defaultPolicy(): AutoPolicy {
+  return {
+    enabled: false,
+    profile: "balanced",
+    planFirst: "auto",
+    maxParallel: "auto",
+    subagentHistory: "archive",
+  }
+}
+
+function booleanValue(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback
+}
+
+function planFirstValue(value: unknown, fallback: PlanFirst): PlanFirst {
+  return value === "auto" || value === "always" || value === "never" ? value : fallback
+}
+
+function parallelValue(value: unknown, fallback: ParallelSetting): ParallelSetting {
+  if (value === "auto") return "auto"
+  const number = typeof value === "number" ? value : Number(value)
+  return Number.isInteger(number) && number >= 1 && number <= 6
+    ? (number as ParallelSetting)
+    : fallback
+}
+
+function historyValue(value: unknown, fallback: SubagentHistory): SubagentHistory {
+  return value === "keep" || value === "archive" ? value : fallback
+}
+
+/** Applies an RPC input on top of the current policy, ignoring invalid values. */
+export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
+  const value =
+    typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
+
+  return {
+    enabled: booleanValue(value.enabled, current.enabled),
+    profile: isAutoProfile(value.profile) ? value.profile : current.profile,
+    planFirst: planFirstValue(value.planFirst, current.planFirst),
+    maxParallel: parallelValue(value.maxParallel, current.maxParallel),
+    subagentHistory: historyValue(value.subagentHistory, current.subagentHistory),
+  }
+}
+
+/** Workers a turn may run at once, from the setting and the ready task count. */
+export function parallelWidth(setting: ParallelSetting, ready: number): number {
+  const cap = setting === "auto" ? 3 : setting
+  return Math.max(1, Math.min(cap, ready))
+}

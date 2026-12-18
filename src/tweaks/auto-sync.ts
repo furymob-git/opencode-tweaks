@@ -1,0 +1,93 @@
+import type { Context } from "@opencode/plugin/tui/context"
+import { Auto } from "../rpc"
+import { autoSetting, autoTweak } from "./auto"
+import type { SettingsStore } from "./settings"
+
+export interface AutoController {
+  /** Sends the current settings to the server instance that owns Auto. */
+  configure(): Promise<void>
+  dispose(): void
+}
+
+/**
+ * The TUI half of Auto. The server registers the agents; this keeps it told
+ * which profile and history policy the user chose. Calls are serialized so a
+ * slow request cannot overwrite a newer setting.
+ */
+export function startAuto(context: Context, store: SettingsStore): AutoController {
+  const setting = (id: string) => store.read(autoTweak, autoSetting(id)).value
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  function workspaceDirectory(): string | undefined {
+    if (context.location?.directory) return context.location.directory
+    try {
+      return context.data.location.default().directory
+    } catch {
+      return undefined
+    }
+  }
+
+  const activeSession = (): string | undefined => {
+    try {
+      const route = context.ui.router.current()
+      return route.type === "session" ? route.sessionID : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  function directory(sessionID: string | undefined): string | undefined {
+    return (
+      (sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined) ??
+      workspaceDirectory()
+    )
+  }
+
+  let pending: Promise<void> = Promise.resolve()
+
+  function configure(): Promise<void> {
+    const location = directory(activeSession())
+    const input = {
+      enabled: setting("enabled") === true,
+      profile: String(setting("profile")),
+      planFirst: String(setting("planFirst")),
+      maxParallel: String(setting("maxParallel")),
+      subagentHistory: String(setting("subagentHistory")),
+    }
+
+    pending = pending.then(async () => {
+      try {
+        await context.client
+          .rpc(Auto)
+          .configure(input, location ? { location: { directory: location } } : undefined)
+      } catch {
+        // A plugin reload drops the RPC; the next turn start retries it.
+      }
+    })
+    return pending
+  }
+
+  // The server instance that matters is the one serving the session, and it is
+  // only known once a turn starts.
+  const offStarted = context.data.on("session.execution.started", (event) => {
+    if (timers.has(event.data.sessionID)) return
+    timers.set(
+      event.data.sessionID,
+      setTimeout(() => {
+        timers.delete(event.data.sessionID)
+        void configure()
+      }, 0),
+    )
+  })
+
+  void configure()
+
+  return {
+    configure,
+    dispose() {
+      offStarted()
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    },
+  }
+}

@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
+import { startAuto } from "./tweaks/auto-sync"
 import { openTweaksMenu } from "./tweaks/menu"
 import { ModelPanel } from "./tweaks/model-panel"
 import { portableSetting, portableTweak } from "./tweaks/portable"
@@ -28,6 +29,7 @@ export default Plugin.define({
     const usage = createUsageInjector(context)
     const portable = startPortable(context, store)
     const progress = startProgress(context, store)
+    const auto = startAuto(context, store)
     let dialogOpen = false
 
     context.ui.slot({
@@ -88,7 +90,7 @@ export default Plugin.define({
 
             dialogOpen = true
             try {
-              await openTweaksMenu(context, store, { portable, progress })
+              await openTweaksMenu(context, store, { portable, progress, auto })
             } catch (error) {
               context.ui.toast.show({
                 variant: "error",
@@ -191,6 +193,7 @@ export default Plugin.define({
     return () => {
       progress.dispose()
       portable.dispose()
+      auto.dispose()
       usage.dispose()
     }
   },

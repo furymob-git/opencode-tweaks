@@ -116,6 +116,7 @@ read-only local statistics.
 | Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
 | Sessions | `progress` | Live plan progress; free unless `Model estimate` is on.            | On      |
 | Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
+| Sessions | `auto`     | A conductor mode that plans and delegates to a team of subagents.  | Off     |
 
 ### Quota
 
@@ -349,6 +350,14 @@ the bar.
 The `Info` section of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed
 turns, tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the
 number of enabled tweaks. It is read-only and nothing leaves the machine.
+
+### Auto
+
+Auto adds an `Auto` mode next to Build and Plan. It is off by default; turn it on in `/tweaks` and the mode plus a team of role agents appear: a conductor, a scout, a planner, a worker, a reviewer, and an integrator. The conductor never edits files itself: it sizes the task, gathers context, plans when the task deserves it, and delegates every edit through the subagent tool with a precise brief. Each role has a fixed prompt and tool set so the cached prefix stays stable.
+
+`Profile` decides how models are picked for each role. `Free` uses only zero-cost models, `Eco` the cheapest that fits, `Balanced` adapts to the task, `Result` prefers quality, and `Unlimited` ignores cost. `Plan first` forces or skips the planner, and `Max parallel workers` caps how many workers run at once.
+
+Subagent sessions of an Auto turn are archived when they finish: they leave the conversation history but stay reachable by ID for the team views. `Subagent history` set to `Keep` leaves them listed instead.
 
 ### Portable conversations
 

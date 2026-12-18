@@ -114,6 +114,66 @@ export const Progress = Rpc.define({
   events: {},
 } as const)
 
+/**
+ * The Auto switch. The TUI owns the settings; the server registers the agents
+ * and picks one model per role from the catalog it can see.
+ */
+export const Auto = Rpc.define({
+  id: "opencode-tweaks.auto",
+  methods: {
+    configure: {
+      input: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          profile: { type: "string", enum: ["free", "eco", "balanced", "result", "unlimited"] },
+          planFirst: { type: "string", enum: ["auto", "always", "never"] },
+          maxParallel: { type: "string", enum: ["auto", "1", "2", "3", "4", "5", "6"] },
+          subagentHistory: { type: "string", enum: ["keep", "archive"] },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      } as const,
+    },
+    status: {
+      input: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          profile: { type: "string" },
+          agents: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                role: { type: "string" },
+                model: { type: "string" },
+              },
+              required: ["role", "model"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["enabled", "profile", "agents"],
+        additionalProperties: false,
+      } as const,
+    },
+  },
+  events: {},
+} as const)
+
 const portableEntrySchema = {
   type: "object",
   properties: {
