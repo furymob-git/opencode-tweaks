@@ -1,4 +1,6 @@
 import { Plugin } from "@opencode/plugin/tui"
+import { Show } from "solid-js"
+import { autoSetting, autoTweak } from "./tweaks/auto"
 import { startAuto } from "./tweaks/auto-sync"
 import { openTweaksMenu } from "./tweaks/menu"
 import { ModelPanel } from "./tweaks/model-panel"
@@ -14,6 +16,8 @@ import { QuotaPanel } from "./tweaks/quota-panel"
 import { createSettingsStore } from "./tweaks/settings"
 import { spendSetting, spendTweak } from "./tweaks/spend"
 import { openSpendDialog } from "./tweaks/spend-dialog"
+import { createTeamView, TEAM_PANEL, TeamDetail, TeamPanel } from "./tweaks/team-panel"
+import { readTeam, teamFamily, teamRows } from "./tweaks/team-state"
 import { createUsageInjector } from "./tweaks/usage-inject"
 import { UsageInline, UsageStatus } from "./tweaks/usage-slots"
 
@@ -30,7 +34,22 @@ export default Plugin.define({
     const portable = startPortable(context, store)
     const progress = startProgress(context, store)
     const auto = startAuto(context, store)
+    const team = createTeamView(context)
     let dialogOpen = false
+
+    context.ui.slot({
+      append: "sidebar.content",
+      render: (input) => <TeamPanel context={context} store={store} input={input} view={team} />,
+    })
+
+    context.ui.slot({
+      append: "session.panel",
+      render: (input) => (
+        <Show when={input.name === TEAM_PANEL}>
+          <TeamDetail context={context} input={input} view={team} />
+        </Show>
+      ),
+    })
 
     context.ui.slot({
       append: "sidebar.content",
@@ -161,6 +180,43 @@ export default Plugin.define({
           slash: { name: "progress" },
           enabled: () => store.read(progressTweak, PROGRESS_ENABLED).value === true,
           run: () => progress.toggle(),
+        },
+        {
+          id: "opencode-tweaks.auto",
+          title: "Auto team",
+          description: "Inspect the Auto subagents of this session",
+          group: "Tweaks",
+          palette: true,
+          slash: { name: "auto", arguments: true },
+          enabled: () => store.read(autoTweak, autoSetting("enabled")).value === true,
+          run: () => {
+            const route = context.ui.router.current()
+            if (route.type !== "session") {
+              context.ui.toast.show({
+                variant: "info",
+                title: "Auto",
+                message: "Open a session first.",
+              })
+              return
+            }
+
+            const rows = teamRows(
+              teamFamily(readTeam(context.data.session.list()), route.sessionID, (id) =>
+                context.data.session.status(id),
+              ),
+            )
+            const first = rows.find((row) => row.status === "running") ?? rows[0]
+            if (!first) {
+              context.ui.toast.show({
+                variant: "info",
+                title: "Auto",
+                message: "No Auto subagents in this session yet.",
+              })
+              return
+            }
+
+            team.open(first.id)
+          },
         },
         {
           id: "opencode-tweaks.portable",
