@@ -1,0 +1,91 @@
+import {
+  DELEGATE_INPUT,
+  type DelegateInput,
+  type DelegateOptions,
+  type DelegateSessionContext,
+  delegateTask,
+  parseDelegateInput,
+} from "./delegate"
+
+/** One tool Auto contributes to the host registry. */
+export interface AutoTool {
+  readonly name: string
+  readonly description: string
+  readonly input: unknown
+  readonly execute: (
+    input: unknown,
+    context: { readonly sessionID: string },
+  ) => Promise<{
+    readonly output?: unknown
+    readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+  }>
+}
+
+export interface AutoToolEditor {
+  /** The host narrows the tool itself; this module keeps its own shape. */
+  add(tool: unknown): void
+  remove(id: string): void
+}
+
+export interface AutoToolContext {
+  readonly tool: {
+    transform(callback: (editor: AutoToolEditor) => void): Promise<{ dispose(): Promise<void> }>
+  }
+}
+
+function reply(value: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }] }
+}
+
+/**
+ * The `auto_delegate` tool: the conductor hands one task to one role and gets
+ * the child's report back. The child runs in its own session with an explicit
+ * model, so the parent's model and cache never change.
+ */
+export function delegateTool(context: DelegateSessionContext, options: DelegateOptions): AutoTool {
+  return {
+    name: "auto_delegate",
+    description:
+      "Run one role of the Auto team (scout, planner, worker, reviewer, integrator) in an isolated child session and return its JSON report. Give a precise brief with owned files, acceptance criteria and verification commands. Only the Auto conductor may call it.",
+    input: DELEGATE_INPUT,
+    execute: async (raw, toolContext) => {
+      const input: DelegateInput | undefined = parseDelegateInput(raw)
+      if (!input) return reply({ status: "rejected", error: "a brief is required" })
+
+      return reply(await delegateTask(context, options, toolContext.sessionID, input))
+    },
+  }
+}
+
+export interface AutoTools {
+  /** Adds or removes the Auto tools. Serialized, last call wins. */
+  apply(enabled: boolean): Promise<void>
+  dispose(): Promise<void>
+}
+
+/** Keeps the Auto tools in the host registry while Auto is enabled. */
+export function startAutoTools(context: AutoToolContext, delegate: AutoTool): AutoTools {
+  let registration: { dispose(): Promise<void> } | undefined
+  let pending: Promise<void> = Promise.resolve()
+
+  async function applyNow(enabled: boolean): Promise<void> {
+    await registration?.dispose()
+    registration = undefined
+
+    registration = await context.tool.transform((editor) => {
+      editor.remove(delegate.name)
+      if (enabled) editor.add(delegate)
+    })
+  }
+
+  return {
+    apply(enabled) {
+      pending = pending.then(() => applyNow(enabled)).catch(() => {})
+      return pending
+    },
+    async dispose() {
+      await registration?.dispose()
+      registration = undefined
+    },
+  }
+}

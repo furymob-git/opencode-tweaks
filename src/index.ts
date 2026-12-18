@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import { archiveAutoChild } from "./auto/history-sync"
 import { applyPolicy, defaultPolicy } from "./auto/policy"
 import { startAutoAgents } from "./auto/roles"
+import { delegateTool, startAutoTools } from "./auto/tools"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
@@ -20,6 +21,16 @@ export default Plugin.define({
     const vault = createPasswordVault()
     const feedback = createFeedbackGate()
     const autoAgents = startAutoAgents(context)
+    const autoTools = startAutoTools(
+      context,
+      delegateTool(context, {
+        agentFor: (role) => `auto-${role}`,
+        modelFor: (role) => {
+          const model = autoAgents.team().get(`auto-${role}`)
+          return model ? { providerID: model.providerID, id: model.id } : undefined
+        },
+      }),
+    )
     let autoPolicy = defaultPolicy()
 
     // A finished subagent of an Auto turn leaves the history; the root and
@@ -37,6 +48,7 @@ export default Plugin.define({
       configure: async (input) => {
         autoPolicy = applyPolicy(autoPolicy, input)
         await autoAgents.apply(autoPolicy)
+        await autoTools.apply(autoPolicy.enabled)
         return { ok: true }
       },
       status: async () => ({
@@ -178,6 +190,7 @@ export default Plugin.define({
       await portableRegistration.dispose()
       await auto.dispose()
       await autoHistory?.dispose()
+      await autoTools.dispose()
       await autoAgents.dispose()
       await quota.dispose()
     }

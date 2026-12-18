@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest"
+import {
+  briefText,
+  type DelegateOptions,
+  type DelegateSessionContext,
+  delegateTask,
+  lastReport,
+  parseDelegateInput,
+  sessionDepth,
+} from "./delegate"
+
+const options: DelegateOptions = {
+  agentFor: (role) => `auto-${role}`,
+  modelFor: () => ({ providerID: "free-provider", id: "free-big" }),
+}
+
+function harness(input: {
+  agent?: string
+  parentID?: string
+  messages?: unknown[]
+  wait?: () => Promise<unknown>
+}) {
+  const sessions = new Map<string, Record<string, unknown>>([
+    [
+      "caller",
+      {
+        id: "caller",
+        agent: input.agent ?? "auto",
+        ...(input.parentID ? { parentID: input.parentID } : {}),
+        location: { directory: "C:/repo" },
+      },
+    ],
+  ])
+  if (input.parentID) {
+    sessions.set(input.parentID, { id: input.parentID, agent: "auto", parentID: "root" })
+    sessions.set("root", { id: "root", agent: "auto" })
+  }
+
+  const created: unknown[] = []
+  const prompts: unknown[] = []
+  const interrupted: string[] = []
+
+  const context: DelegateSessionContext = {
+    session: {
+      get: async ({ sessionID }) => sessions.get(sessionID),
+      create: async (value) => {
+        const info = {
+          id: "child",
+          agent: value.agent,
+          parentID: value.parentID,
+          model: value.model,
+          location: value.location,
+        }
+        sessions.set("child", info)
+        created.push(value)
+        return info
+      },
+      prompt: async (value) => {
+        prompts.push(value)
+      },
+      wait: input.wait ?? (async () => {}),
+      context: async () => input.messages ?? [],
+      interrupt: async ({ sessionID }) => {
+        interrupted.push(sessionID)
+      },
+    },
+  }
+
+  return { context, created, prompts, interrupted }
+}
+
+describe("delegate input", () => {
+  it("requires a brief and defaults the role", () => {
+    expect(parseDelegateInput({ brief: " do it " })).toMatchObject({
+      role: "worker",
+      brief: "do it",
+    })
+    expect(parseDelegateInput({ role: "scout", brief: "map" })).toMatchObject({ role: "scout" })
+    expect(parseDelegateInput({ role: "nope", brief: "x" })).toMatchObject({ role: "worker" })
+    expect(parseDelegateInput({ role: "worker" })).toBeUndefined()
+  })
+
+  it("keeps only string lists", () => {
+    expect(
+      parseDelegateInput({ brief: "x", files: ["a.ts", 3, ""], verify: ["npm test", null] }),
+    ).toMatchObject({ files: ["a.ts"], verify: ["npm test"] })
+  })
+
+  it("writes a brief with the goal, ownership, acceptance and the report contract", () => {
+    const text = briefText({
+      role: "worker",
+      brief: "Add the refresh path",
+      files: ["src/auth/client.ts"],
+      acceptance: "one refresh",
+      verify: ["npm test -- auth"],
+    })
+
+    expect(text).toContain("Goal: Add the refresh path")
+    expect(text).toContain("Owned files: src/auth/client.ts")
+    expect(text).toContain("Acceptance: one refresh")
+    expect(text).toContain("Verify with: npm test -- auth")
+    expect(text).toContain('"status":"done|blocked"')
+  })
+
+  it("reads the last assistant report and parses its JSON", () => {
+    const messages = [
+      { type: "assistant", content: [{ type: "text", text: "first" }] },
+      { type: "assistant", content: [{ type: "tool", name: "read" }] },
+      { type: "assistant", content: [{ type: "text", text: '{"status":"done","summary":"ok"}' }] },
+    ]
+
+    expect(lastReport(messages)).toEqual({
+      text: '{"status":"done","summary":"ok"}',
+      data: { status: "done", summary: "ok" },
+    })
+    expect(lastReport([{ type: "assistant", content: [{ type: "text", text: "plain" }] }])).toEqual(
+      { text: "plain" },
+    )
+    expect(lastReport([])).toBeUndefined()
+  })
+})
+
+describe("delegating a task", () => {
+  it("creates a child with the role agent, the routed model and the parent location", async () => {
+    const test = harness({
+      messages: [
+        {
+          type: "assistant",
+          content: [{ type: "text", text: '{"status":"done","summary":"ok"}' }],
+        },
+      ],
+    })
+
+    const result = await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "Add the refresh path",
+      files: ["src/auth/client.ts"],
+      acceptance: "one refresh",
+      verify: ["npm test -- auth"],
+    })
+
+    expect(test.created).toEqual([
+      {
+        parentID: "caller",
+        agent: "auto-worker",
+        title: "worker: Add the refresh path",
+        model: { providerID: "free-provider", id: "free-big" },
+        location: { directory: "C:/repo" },
+      },
+    ])
+    expect(test.prompts).toHaveLength(1)
+    expect(String((test.prompts[0] as { text: string }).text)).toContain("Owned files")
+    expect(result).toMatchObject({
+      sessionID: "child",
+      role: "worker",
+      status: "done",
+      data: { status: "done", summary: "ok" },
+    })
+  })
+
+  it("refuses a caller that is not the Auto conductor", async () => {
+    const test = harness({ agent: "build" })
+
+    const result = await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+    })
+
+    expect(result.status).toBe("rejected")
+    expect(test.created).toEqual([])
+  })
+
+  it("refuses to delegate below the maximum depth", async () => {
+    const test = harness({ parentID: "mid" })
+
+    // caller -> mid -> auto means a depth of 2 already.
+    expect(await sessionDepth(test.context, "caller")).toBe(2)
+    const result = await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+    })
+
+    expect(result).toMatchObject({ status: "rejected", error: "delegation depth 2 is the maximum" })
+  })
+
+  it("interrupts a child that never finishes", async () => {
+    const test = harness({ wait: () => new Promise(() => {}) })
+
+    const result = await delegateTask({ ...test.context }, { ...options, timeoutMs: 5 }, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+    })
+
+    expect(result.status).toBe("failed")
+    expect(result.error).toBe("the subagent timed out")
+    expect(test.interrupted).toEqual(["child"])
+  })
+})
