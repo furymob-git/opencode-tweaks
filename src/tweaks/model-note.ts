@@ -62,6 +62,16 @@ function sameLabel(left: string, right: string): boolean {
 }
 
 /**
+ * The host truncates the model name when the row is narrow, so an exact match
+ * is not enough. A truncated prefix still has to be long enough to be specific.
+ */
+function sameModel(plain: string, name: string): boolean {
+  if (plain === name) return true
+  const cut = plain.replace(/…$/, "").trim()
+  return cut.length >= 8 && name.startsWith(cut)
+}
+
+/**
  * The model line's text nodes for these names, or undefined. It anchors on the
  * agent label and then requires the model text in a sibling box, so a model
  * picker or a transcript line that repeats the model name is not matched.
@@ -78,9 +88,10 @@ export function findModelTargets(
       const siblings = childrenOf(child)
       if (siblings.length === 0) continue
 
-      const model = siblings.find((entry) => plainOf(entry) === names.model) as
-        | StyledText
-        | undefined
+      const model = siblings.find((entry) => {
+        const plain = plainOf(entry)
+        return plain !== undefined && sameModel(plain, names.model)
+      }) as StyledText | undefined
       if (!model) continue
 
       const provider = names.provider
