@@ -279,6 +279,7 @@ export default Plugin.define({
               variants: entry.model.variants.length,
               speed: autoPolicy.modelSpeed[`${entry.model.providerID}/${entry.model.id}`] ?? 0,
               variant: variantFor(entry.model, definition.need, autoPolicy.variantRouting) ?? "",
+              variantList: [...entry.model.variants],
               effort,
               chosen:
                 teamModel !== undefined &&

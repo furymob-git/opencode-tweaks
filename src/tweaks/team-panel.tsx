@@ -4,7 +4,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { autoSetting, autoTweak } from "./auto"
 import { composerAgent } from "./model-note"
 import type { SettingsStore } from "./settings"
-import { openTeamRanking } from "./team-ranking-dialog"
+import { openTeamRanking } from "./team-ranking-page"
 import {
   isAutoActive,
   peekLines,
@@ -91,15 +91,7 @@ export function TeamPanel(props: {
     })
   })
 
-  const inspect = (id: string) => {
-    void openTeamRanking(props.context, id).catch((error) => {
-      props.context.ui.toast.show({
-        variant: "error",
-        title: "Auto",
-        message: error instanceof Error ? error.message : String(error),
-      })
-    })
-  }
+  const inspect = (id: string) => openTeamRanking(props.context, id, props.input.sessionID)
 
   return (
     <Show when={enabled() && (autoActive() || rows().length > 0)}>
