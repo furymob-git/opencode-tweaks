@@ -7,6 +7,7 @@ const LABELS = ["auto", "build"]
 class FakeText {
   readonly plainText: string
   attributes: number
+  fg?: { r: number; g: number; b: number; a: number }
   parent?: FakeBox
   readonly children: string[]
 
@@ -140,6 +141,36 @@ describe("model note", () => {
 
     note.show(undefined)
     expect(model.children.map((child) => (child as FakeText).attributes)).toEqual([0, 0, 0, 0, 0])
+    note.dispose()
+  })
+
+  it("dims the colors without compounding and restores them", () => {
+    const { root, model } = composer()
+    const text = model.children[1] as FakeText
+    text.fg = { r: 1, g: 0.5, b: 0.25, a: 1 }
+    const names = { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go", variant: "max" }
+    const note = startModelNote(
+      { renderer: { root } },
+      {
+        italic: ITALIC,
+        darken: (color, factor) => ({
+          r: color.r * factor,
+          g: color.g * factor,
+          b: color.b * factor,
+          a: color.a,
+        }),
+      },
+    )
+
+    note.show(names, LABELS)
+    expect(text.fg?.r).toBeCloseTo(0.65)
+
+    // A second pass sees its own color and leaves it alone.
+    note.show(names, LABELS)
+    expect(text.fg?.r).toBeCloseTo(0.65)
+
+    note.show(undefined)
+    expect(text.fg).toEqual({ r: 1, g: 0.5, b: 0.25, a: 1 })
     note.dispose()
   })
 

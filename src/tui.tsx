@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { TextAttributes } from "@opentui/core"
+import { RGBA, TextAttributes } from "@opentui/core"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
 import { openAutoCalibrateDialog } from "./tweaks/auto-calibrate-dialog"
@@ -36,7 +36,11 @@ export default Plugin.define({
   setup(context) {
     const store = createSettingsStore(context)
     const usage = createUsageInjector(context)
-    const note = startModelNote(context, { italic: TextAttributes.ITALIC })
+    const note = startModelNote(context, {
+      italic: TextAttributes.ITALIC,
+      darken: (color, factor) =>
+        RGBA.fromValues(color.r * factor, color.g * factor, color.b * factor, color.a),
+    })
     const portable = startPortable(context, store)
     const progress = startProgress(context, store)
     const auto = startAuto(context, store)
