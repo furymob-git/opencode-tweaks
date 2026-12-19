@@ -15,6 +15,8 @@ export interface AutoPolicy {
   readonly worktrees: WorktreeSetting
   readonly pruning: boolean
   readonly toolOutputTokens: number
+  readonly trace: boolean
+  readonly traceDays: number
 }
 
 export function defaultPolicy(): AutoPolicy {
@@ -27,6 +29,8 @@ export function defaultPolicy(): AutoPolicy {
     worktrees: "auto",
     pruning: true,
     toolOutputTokens: 4000,
+    trace: true,
+    traceDays: 7,
   }
 }
 
@@ -78,7 +82,14 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     worktrees: worktreeValue(value.worktrees, current.worktrees),
     pruning: booleanValue(value.pruning, current.pruning),
     toolOutputTokens: tokensValue(value.toolOutputTokens, current.toolOutputTokens),
+    trace: booleanValue(value.trace, current.trace),
+    traceDays: daysValue(value.traceDays, current.traceDays),
   }
+}
+
+function daysValue(value: unknown, fallback: number): number {
+  const number = typeof value === "number" ? value : Number(value)
+  return number === 1 || number === 7 || number === 30 ? number : fallback
 }
 
 function tokensValue(value: unknown, fallback: number): number {

@@ -1,6 +1,7 @@
 import { type CommandRunner, gitMergeOps, processRunner } from "./git-merge"
 import { type MergeCandidate, runMergeQueue } from "./merge"
 import type { AutoTool } from "./tools"
+import type { SpanInput } from "./trace"
 
 /** The host pieces the integrate tool reads, declared structurally. */
 export interface IntegrateContext {
@@ -14,6 +15,7 @@ export interface IntegrateOptions {
   readonly runner?: CommandRunner
   /** Default checks when the call does not pass any. */
   readonly verify?: readonly string[]
+  readonly trace?: (span: SpanInput) => void
 }
 
 export interface IntegrateInput {
@@ -113,6 +115,7 @@ export function integrateTool(context: IntegrateContext, options: IntegrateOptio
       const directory = stringValue(record(caller.location)?.directory)
       if (!directory) return reply({ status: "rejected", error: "the caller has no directory" })
 
+      const started = Date.now()
       const report = await runMergeQueue(
         gitMergeOps({
           run: options.runner ?? processRunner(),
@@ -123,6 +126,22 @@ export function integrateTool(context: IntegrateContext, options: IntegrateOptio
         }),
         input.candidates,
       )
+
+      options.trace?.({
+        turn: toolContext.sessionID,
+        id: `integrate-${started}`,
+        name: "auto.integrate",
+        kind: "merge",
+        status: report.failed ? "error" : "ok",
+        durationMs: Date.now() - started,
+        attributes: {
+          "auto.merged": report.merged.length,
+          "auto.failed": report.failed?.id ?? "",
+        },
+        input: input.candidates.map((candidate) => candidate.id).join(", "),
+        output: report.log.join("\n"),
+        ...(report.failed ? { error: report.failed.detail } : {}),
+      })
 
       return reply(report)
     },

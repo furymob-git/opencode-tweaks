@@ -8,6 +8,7 @@ import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoPruning } from "./auto/prune"
 import { startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
+import { startAutoTrace } from "./auto/trace"
 import type { PortableTransfer } from "./portable/format"
 import { createPortableStore } from "./portable/store"
 import { createPasswordVault } from "./portable/vault"
@@ -25,6 +26,14 @@ export default Plugin.define({
     const portable = createPortableStore(context.location.directory)
     const vault = createPasswordVault()
     const feedback = createFeedbackGate()
+    let autoPolicy = defaultPolicy()
+    const autoTrace = startAutoTrace(context.storage, {
+      enabled: () => autoPolicy.trace,
+      days: () => autoPolicy.traceDays,
+      home: process.env.USERPROFILE ?? process.env.HOME,
+    })
+    void autoTrace.sweep()
+
     const autoAgents = startAutoAgents(context)
     const autoPlans = createPlanStore()
     const autoTools = startAutoTools(context, [
@@ -37,10 +46,10 @@ export default Plugin.define({
         },
         worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
         commit: worktreeCommitter(processRunner()),
+        trace: (span) => autoTrace.span(span),
       }),
-      integrateTool(context),
+      integrateTool(context, { trace: (span) => autoTrace.span(span) }),
     ])
-    let autoPolicy = defaultPolicy()
 
     // Large tool outputs of Auto sessions are trimmed; every other session
     // keeps its full output.
@@ -62,10 +71,30 @@ export default Plugin.define({
 
     const auto = await context.rpc.register(Auto, {
       configure: async (input) => {
+        const started = Date.now()
         autoPolicy = applyPolicy(autoPolicy, input)
         await autoAgents.apply(autoPolicy)
         await autoTools.apply(autoPolicy.enabled)
+        autoTrace.span({
+          turn: "auto",
+          id: `configure-${started}`,
+          name: "auto.configure",
+          kind: "agent",
+          status: "ok",
+          durationMs: Date.now() - started,
+          attributes: {
+            "auto.enabled": autoPolicy.enabled,
+            "auto.profile": autoPolicy.profile,
+            "auto.agents": autoAgents.team().size,
+          },
+          input: JSON.stringify(input),
+        })
         return { ok: true }
+      },
+      trace: async (input) => {
+        const { turn } = input as { turn?: string }
+        await autoTrace.flush()
+        return (await autoTrace.read(turn)) ?? { turn: "", content: "" }
       },
       status: async () => ({
         enabled: autoPolicy.enabled,
@@ -207,6 +236,7 @@ export default Plugin.define({
       await auto.dispose()
       await autoHistory?.dispose()
       await autoPruning.dispose()
+      await autoTrace.dispose()
       await autoTools.dispose()
       await autoAgents.dispose()
       await quota.dispose()

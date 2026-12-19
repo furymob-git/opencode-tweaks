@@ -41,6 +41,8 @@ function harness() {
   let configure: ((input: unknown) => Promise<unknown>) | undefined
   let autoConfigure: ((input: unknown) => Promise<unknown>) | undefined
   let autoStatus: ((input: unknown) => Promise<unknown>) | undefined
+  let autoTrace: ((input: unknown) => Promise<unknown>) | undefined
+  const storageData = new Map<string, unknown>()
   let contextHook: HookCallback | undefined
   const disposals: string[] = []
 
@@ -81,6 +83,7 @@ function harness() {
         if (definition.id === Auto.id) {
           autoConfigure = methods.configure as (input: unknown) => Promise<unknown>
           autoStatus = methods.status as (input: unknown) => Promise<unknown>
+          autoTrace = methods.trace as (input: unknown) => Promise<unknown>
         }
         return {
           dispose: async () => {
@@ -104,6 +107,21 @@ function harness() {
     },
     event: {
       subscribe: () => (async function* () {})(),
+    },
+    storage: {
+      get: async (key: string) => storageData.get(key),
+      set: async (key: string, value: unknown) => {
+        storageData.set(key, value)
+      },
+      remove: async (key: string) => {
+        storageData.delete(key)
+      },
+      scan: async ({ prefix }: { prefix: string }) => ({
+        entries: [...storageData.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .sort()
+          .map((key) => ({ key, value: storageData.get(key) })),
+      }),
     },
     tool: {
       hook: async (name: string) => ({
@@ -134,6 +152,7 @@ function harness() {
     configure: () => configure,
     autoConfigure: () => autoConfigure,
     autoStatus: () => autoStatus,
+    autoTrace: () => autoTrace,
     hook: () => contextHook,
   }
 }
@@ -243,6 +262,20 @@ describe("server setup", () => {
 
     await test.autoConfigure()?.({ enabled: false })
     expect(test.agents.has("auto")).toBe(false)
+
+    await cleanup?.()
+  })
+
+  it("records a trace and serves it over RPC", async () => {
+    const test = harness()
+    const cleanup = await plugin.setup(test.context)
+
+    await test.autoConfigure()?.({ enabled: true, profile: "free" })
+    const trace = (await test.autoTrace()?.({})) as { turn: string; content: string }
+
+    expect(trace.turn).toBe("auto")
+    expect(trace.content).toContain("auto.configure")
+    expect(trace.content).toContain('"auto.profile":"free"')
 
     await cleanup?.()
   })

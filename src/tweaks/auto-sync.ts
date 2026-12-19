@@ -56,6 +56,8 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       worktrees: String(setting("worktrees")),
       pruning: setting("pruning") === "auto",
       toolOutputTokens: Number(setting("toolOutputTokens")),
+      trace: setting("trace") !== "off",
+      traceDays: Number(setting("traceDays")),
     }
 
     pending = pending.then(async () => {

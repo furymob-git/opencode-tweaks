@@ -1,4 +1,5 @@
 import {
+  briefText,
   DELEGATE_INPUT,
   type DelegateInput,
   type DelegateOptions,
@@ -6,6 +7,7 @@ import {
   delegateTask,
   parseDelegateInput,
 } from "./delegate"
+import type { SpanInput } from "./trace"
 
 /** One tool Auto contributes to the host registry. */
 export interface AutoTool {
@@ -37,12 +39,19 @@ function reply(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value) }] }
 }
 
+export interface DelegateToolOptions extends DelegateOptions {
+  readonly trace?: (span: SpanInput) => void
+}
+
 /**
  * The `auto_delegate` tool: the conductor hands one task to one role and gets
  * the child's report back. The child runs in its own session with an explicit
  * model, so the parent's model and cache never change.
  */
-export function delegateTool(context: DelegateSessionContext, options: DelegateOptions): AutoTool {
+export function delegateTool(
+  context: DelegateSessionContext,
+  options: DelegateToolOptions,
+): AutoTool {
   return {
     name: "auto_delegate",
     description:
@@ -52,7 +61,32 @@ export function delegateTool(context: DelegateSessionContext, options: DelegateO
       const input: DelegateInput | undefined = parseDelegateInput(raw)
       if (!input) return reply({ status: "rejected", error: "a brief is required" })
 
-      return reply(await delegateTask(context, options, toolContext.sessionID, input))
+      const started = Date.now()
+      const model = options.modelFor(input.role)
+      const result = await delegateTask(context, options, toolContext.sessionID, input)
+
+      options.trace?.({
+        turn: toolContext.sessionID,
+        id: `delegate-${started}`,
+        name: "auto.delegate",
+        kind: "agent",
+        status: result.status === "done" ? "ok" : "error",
+        durationMs: Date.now() - started,
+        role: input.role,
+        ...(model ? { model: `${model.providerID}/${model.id}` } : {}),
+        ...(result.sessionID ? { sessionID: result.sessionID } : {}),
+        attributes: {
+          "auto.role": input.role,
+          "auto.status": result.status,
+          "auto.worktree": result.worktree !== undefined,
+          "auto.committed": result.committed === true,
+        },
+        input: briefText(input),
+        ...(result.report ? { output: result.report } : {}),
+        ...(result.error ? { error: result.error } : {}),
+      })
+
+      return reply(result)
     },
   }
 }

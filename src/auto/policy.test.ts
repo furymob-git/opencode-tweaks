@@ -12,6 +12,8 @@ describe("auto policy", () => {
       worktrees: "auto",
       pruning: true,
       toolOutputTokens: 4000,
+      trace: true,
+      traceDays: 7,
     })
   })
 
@@ -25,6 +27,8 @@ describe("auto policy", () => {
       worktrees: "always",
       pruning: false,
       toolOutputTokens: 8000,
+      trace: false,
+      traceDays: 30,
     })
 
     expect(next).toEqual({
@@ -36,6 +40,8 @@ describe("auto policy", () => {
       worktrees: "always",
       pruning: false,
       toolOutputTokens: 8000,
+      trace: false,
+      traceDays: 30,
     })
 
     expect(
@@ -60,6 +66,8 @@ describe("auto policy", () => {
       worktrees: "auto",
       pruning: true,
       toolOutputTokens: 4000,
+      trace: true,
+      traceDays: 7,
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })
