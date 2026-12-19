@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { ModelProfile } from "./bench/types"
 import {
+  capabilityPart,
   capabilityScore,
   contextScore,
   DEFAULT_ROUTING_WEIGHTS,
@@ -58,6 +59,12 @@ describe("routing scores", () => {
     expect(weights.cost).toBe(0.5)
     expect(weights.context).toBe(DEFAULT_ROUTING_WEIGHTS.context)
     expect(weights.speed).toBe(DEFAULT_ROUTING_WEIGHTS.speed)
+  })
+
+  it("centers capability on the neutral prior", () => {
+    expect(capabilityPart(0.5, 5)).toBe(0)
+    expect(capabilityPart(0.9, 5)).toBeCloseTo(2)
+    expect(capabilityPart(0.2, 5)).toBeCloseTo(-1.5)
   })
 
   it("averages only the skills the role needs and the model has", () => {
