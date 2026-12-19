@@ -180,9 +180,20 @@ export type AutoTeam = ReadonlyMap<string, AutoModel | undefined>
 
 /** Picks one model per role from the pool, under the profile's hard filters. */
 export function resolveTeam(models: readonly AutoModel[], policy: AutoPolicy): AutoTeam {
+  const allowed = models
+    .filter(
+      (model) =>
+        policy.modelPool[`${model.providerID}/${model.id}`] !== false &&
+        policy.providers[model.providerID] !== false,
+    )
+    .map((model) => `${model.providerID}/${model.id}`)
+
   const team = new Map<string, AutoModel | undefined>()
   for (const definition of AUTO_AGENTS) {
-    team.set(definition.id, pickModel(models, definition.need, { profile: policy.profile }))
+    team.set(
+      definition.id,
+      pickModel(models, definition.need, { profile: policy.profile, allowed }),
+    )
   }
   return team
 }

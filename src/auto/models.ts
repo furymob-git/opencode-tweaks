@@ -49,6 +49,8 @@ export interface PickOptions {
   readonly profile: AutoProfile
   /** Model refs or provider IDs the user excluded. Matched as `provider/model`. */
   readonly excluded?: readonly string[]
+  /** When set, only these model refs are candidates. */
+  readonly allowed?: readonly string[]
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -96,7 +98,8 @@ export function toAutoModel(value: unknown): AutoModel | undefined {
   if (!item) return undefined
 
   const providerID = stringValue(item.providerID)
-  const id = stringValue(item.id)
+  // The TUI catalog names it modelID; the server schema names it id.
+  const id = stringValue(item.id) ?? stringValue(item.modelID)
   if (!providerID || !id) return undefined
 
   const capabilities = record(item.capabilities)
@@ -203,10 +206,14 @@ export function pickModel(
   options: PickOptions,
 ): AutoModel | undefined {
   const excludedList = options.excluded ?? []
+  const allowed = options.allowed
   const candidates = models.filter(
     (model) =>
       supports(model, need) &&
       !excluded(model, excludedList) &&
+      (allowed === undefined ||
+        allowed.length === 0 ||
+        allowed.includes(`${model.providerID}/${model.id}`)) &&
       (options.profile !== "free" || isFreeModel(model)),
   )
   if (candidates.length === 0) return undefined

@@ -13,7 +13,20 @@ import { progressTweak } from "./progress"
 import type { ProgressController } from "./progress-sync"
 import { tweaks } from "./registry"
 import type { SettingsStore } from "./settings"
-import { displayValue, nextValue, type Tweak, type TweakSetting } from "./types"
+import {
+  cycleEntry,
+  displayValue,
+  entryLabel,
+  entryValue,
+  type ListEntry,
+  type ListSource,
+  listEntries,
+  listValues,
+  nextValue,
+  setEntry,
+  type Tweak,
+  type TweakSetting,
+} from "./types"
 
 /**
  * The insets OpenCode's own dialogs use: the dialog pads its content by three
@@ -36,6 +49,7 @@ interface Row extends MenuRow {
 type View =
   | { readonly kind: "tweaks" }
   | { readonly kind: "tweak"; readonly tweak: Tweak }
+  | { readonly kind: "list"; readonly tweak: Tweak; readonly setting: TweakSetting }
   | { readonly kind: "info"; readonly section: InfoSection }
 
 export interface TweaksServices {
@@ -57,6 +71,7 @@ interface DialogProps {
 
 const tweakRowID = (tweak: Tweak) => `tweak:${tweak.id}`
 const settingRowID = (tweak: Tweak, setting: TweakSetting) => `setting:${tweak.id}.${setting.id}`
+const entryRowID = (setting: TweakSetting, entry: ListEntry) => `entry:${setting.id}.${entry.id}`
 const infoRowID = (section: InfoSection) => `info:${section.id}`
 
 /**
@@ -112,19 +127,43 @@ function TweaksDialog(props: DialogProps) {
     infoScroll?.scrollBy(delta)
   }
 
+  /** The catalog a list setting's entries are resolved against. */
+  function listSource(): ListSource {
+    return {
+      models: props.context.data.location.model.list() ?? [],
+      providers: props.context.data.location.provider.list() ?? [],
+    }
+  }
+
+  async function afterSetting(tweak: Tweak) {
+    if (tweak.id === progressTweak.id) void props.services.progress.configure()
+    if (tweak.id === autoTweak.id) void props.services.auto.configure()
+  }
+
   async function cycleSetting(tweak: Tweak, setting: TweakSetting, direction: 1 | -1) {
     const current = props.store.read(tweak, setting).value
     const next = nextValue(setting, current, direction)
     if (next === undefined) return
     await props.store.set(tweak, setting, next)
-    if (tweak.id === progressTweak.id) void props.services.progress.configure()
-    if (tweak.id === autoTweak.id) void props.services.auto.configure()
+    await afterSetting(tweak)
+  }
+
+  async function cycleListEntry(
+    tweak: Tweak,
+    setting: TweakSetting,
+    entry: ListEntry,
+    direction: 1 | -1,
+  ) {
+    const values = listValues(props.store.read(tweak, setting).value)
+    const next = cycleEntry(entry, entryValue(entry, values), direction)
+    if (next === undefined) return
+    await props.store.set(tweak, setting, setEntry(values, entry.id, next))
+    await afterSetting(tweak)
   }
 
   async function resetSetting(tweak: Tweak, setting: TweakSetting) {
     await props.store.reset(tweak, setting)
-    if (tweak.id === progressTweak.id) void props.services.progress.configure()
-    if (tweak.id === autoTweak.id) void props.services.auto.configure()
+    await afterSetting(tweak)
   }
 
   async function run(action: () => void | Promise<void>) {
@@ -158,6 +197,13 @@ function TweaksDialog(props: DialogProps) {
     setView({ kind: "tweak", tweak })
   }
 
+  function openList(tweak: Tweak, setting: TweakSetting) {
+    const first = listEntries(setting, listSource())[0]
+    setFilter("")
+    setSelectedID(first ? entryRowID(setting, first) : undefined)
+    setView({ kind: "list", tweak, setting })
+  }
+
   function openInfo(section: InfoSection) {
     setFilter("")
     setView({ kind: "info", section })
@@ -169,6 +215,13 @@ function TweaksDialog(props: DialogProps) {
       setFilter("")
       setSelectedID(infoRowID(current.section))
       setView({ kind: "tweaks" })
+      return
+    }
+
+    if (current.kind === "list") {
+      setFilter("")
+      setSelectedID(settingRowID(current.tweak, current.setting))
+      setView({ kind: "tweak", tweak: current.tweak })
       return
     }
 
@@ -210,9 +263,26 @@ function TweaksDialog(props: DialogProps) {
       title: setting.title,
       category: setting.category,
       description: setting.description,
-      footer: () => displayValue(setting, props.store.read(tweak, setting).value),
-      activate: () => cycleSetting(tweak, setting, 1),
-      cycle: (direction) => cycleSetting(tweak, setting, direction),
+      footer: () => displayValue(setting, props.store.read(tweak, setting).value, listSource()),
+      activate: () =>
+        setting.kind === "list" ? openList(tweak, setting) : cycleSetting(tweak, setting, 1),
+      ...(setting.kind === "list"
+        ? {}
+        : { cycle: (direction: 1 | -1) => cycleSetting(tweak, setting, direction) }),
+      reset: () => resetSetting(tweak, setting),
+      cycleable: setting.kind !== "list",
+    }))
+  }
+
+  function listRows(tweak: Tweak, setting: TweakSetting): Row[] {
+    return listEntries(setting, listSource()).map((entry) => ({
+      id: entryRowID(setting, entry),
+      title: entry.label,
+      category: setting.title,
+      description: entry.detail ?? setting.description,
+      footer: () => entryLabel(entry, listValues(props.store.read(tweak, setting).value)),
+      activate: () => cycleListEntry(tweak, setting, entry, 1),
+      cycle: (direction) => cycleListEntry(tweak, setting, entry, direction),
       reset: () => resetSetting(tweak, setting),
       cycleable: true,
     }))
@@ -222,6 +292,7 @@ function TweaksDialog(props: DialogProps) {
     const current = view()
     if (current.kind === "tweaks") return [...tweakRows(), ...infoRows()]
     if (current.kind === "tweak") return settingRows(current.tweak)
+    if (current.kind === "list") return listRows(current.tweak, current.setting)
     return []
   })
 
@@ -241,9 +312,12 @@ function TweaksDialog(props: DialogProps) {
 
   const ordered = createMemo(() => orderedRows(visible()))
   const selected = createMemo(() => ordered().find((row) => row.id === selectedID()))
-  const placeholder = createMemo(() =>
-    view().kind === "tweak" ? "Search settings" : "Search tweaks and info",
-  )
+  const placeholder = createMemo(() => {
+    const current = view()
+    if (current.kind === "tweak") return "Search settings"
+    if (current.kind === "list") return "Search entries"
+    return "Search tweaks and info"
+  })
   const currentInfo = createMemo(() => {
     const current = view()
     return current.kind === "info" ? current.section : undefined
@@ -252,7 +326,9 @@ function TweaksDialog(props: DialogProps) {
   // screen still says which tweak it is listing.
   const subtitle = createMemo(() => {
     const current = view()
-    return current.kind === "tweak" ? current.tweak.title : undefined
+    if (current.kind === "tweak") return current.tweak.title
+    if (current.kind === "list") return `${current.tweak.title} · ${current.setting.title}`
+    return undefined
   })
   const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 6))
 
@@ -348,19 +424,19 @@ function TweaksDialog(props: DialogProps) {
       {
         id: "opencode-tweaks.dialog.left",
         bind: "left",
-        enabled: () => view().kind === "tweak",
+        enabled: () => view().kind === "tweak" || view().kind === "list",
         run: () => cycle(-1),
       },
       {
         id: "opencode-tweaks.dialog.right",
         bind: "right",
-        enabled: () => view().kind === "tweak",
+        enabled: () => view().kind === "tweak" || view().kind === "list",
         run: () => cycle(1),
       },
       {
         id: "opencode-tweaks.dialog.reset",
         bind: "ctrl+r",
-        enabled: () => view().kind === "tweak" || view().kind === "info",
+        enabled: () => view().kind === "tweak" || view().kind === "list" || view().kind === "info",
         run: () => reset(),
       },
       {

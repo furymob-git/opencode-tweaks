@@ -139,6 +139,8 @@ export const Auto = Rpc.define({
           budgetTurn: { type: "number" },
           budgetDay: { type: "number" },
           spentToday: { type: "number" },
+          modelPool: { type: "object", additionalProperties: { type: "boolean" } },
+          providers: { type: "object", additionalProperties: { type: "boolean" } },
         },
         additionalProperties: false,
       } as const,

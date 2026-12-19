@@ -1,3 +1,4 @@
+import type { ListValue } from "../tweaks/types"
 import { type AutoProfile, isAutoProfile } from "./models"
 
 export type PlanFirst = "auto" | "always" | "never"
@@ -22,6 +23,10 @@ export interface AutoPolicy {
   readonly budgetDay: number
   /** Today's spend, sent by the TUI's spend report. */
   readonly spentToday: number
+  /** Per-model toggles; an entry at `false` is excluded from the pool. */
+  readonly modelPool: ListValue
+  /** Per-provider toggles; an entry at `false` excludes the whole provider. */
+  readonly providers: ListValue
 }
 
 export function defaultPolicy(): AutoPolicy {
@@ -40,6 +45,8 @@ export function defaultPolicy(): AutoPolicy {
     budgetTurn: 2,
     budgetDay: 10,
     spentToday: 0,
+    modelPool: {},
+    providers: {},
   }
 }
 
@@ -97,7 +104,19 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     budgetTurn: moneyValue(value.budgetTurn, current.budgetTurn),
     budgetDay: moneyValue(value.budgetDay, current.budgetDay),
     spentToday: moneyValue(value.spentToday, current.spentToday),
+    modelPool: listValue(value.modelPool, current.modelPool),
+    providers: listValue(value.providers, current.providers),
   }
+}
+
+function listValue(value: unknown, fallback: ListValue): ListValue {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return fallback
+  const entries = Object.entries(value)
+  const valid = entries.every(
+    ([, entry]) =>
+      typeof entry === "boolean" || typeof entry === "number" || typeof entry === "string",
+  )
+  return valid ? (value as ListValue) : fallback
 }
 
 function budgetModeValue(

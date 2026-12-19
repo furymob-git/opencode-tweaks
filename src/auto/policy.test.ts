@@ -18,6 +18,8 @@ describe("auto policy", () => {
       budgetTurn: 2,
       budgetDay: 10,
       spentToday: 0,
+      modelPool: {},
+      providers: {},
     })
   })
 
@@ -37,6 +39,8 @@ describe("auto policy", () => {
       budgetTurn: 5,
       budgetDay: 20,
       spentToday: 3,
+      modelPool: { "p/fast": false },
+      providers: { p: false },
     })
 
     expect(next).toEqual({
@@ -54,6 +58,8 @@ describe("auto policy", () => {
       budgetTurn: 5,
       budgetDay: 20,
       spentToday: 3,
+      modelPool: { "p/fast": false },
+      providers: { p: false },
     })
 
     expect(
@@ -84,6 +90,8 @@ describe("auto policy", () => {
       budgetTurn: 2,
       budgetDay: 10,
       spentToday: 0,
+      modelPool: {},
+      providers: {},
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })

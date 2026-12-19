@@ -3,6 +3,7 @@ import { Auto } from "../rpc"
 import { startOfDay } from "../spend/report"
 import { autoSetting, autoTweak } from "./auto"
 import type { SettingsStore } from "./settings"
+import { listValues } from "./types"
 
 export interface AutoController {
   /** Sends the current settings to the server instance that owns Auto. */
@@ -74,6 +75,16 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
     return total
   }
 
+  /** Only boolean entries reach the server's pool and provider maps. */
+  function toggles(id: string): Record<string, boolean> {
+    const values = listValues(store.read(autoTweak, autoSetting(id)).value)
+    return Object.fromEntries(
+      Object.entries(values).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    )
+  }
+
   function configure(): Promise<void> {
     const location = directory(activeSession())
     const input = {
@@ -91,6 +102,8 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       budgetTurn: Number(setting("budgetTurn")),
       budgetDay: Number(setting("budgetDay")),
       spentToday: spentToday(),
+      modelPool: toggles("modelPool"),
+      providers: toggles("providers"),
     }
 
     pending = pending.then(async () => {

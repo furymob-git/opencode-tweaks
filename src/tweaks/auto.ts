@@ -1,3 +1,5 @@
+import { isFreeModel, toAutoModel } from "../auto/models"
+import { formatRate, priceFor } from "../usage/cost"
 import { defineTweak, type TweakSetting } from "./types"
 
 /**
@@ -74,6 +76,65 @@ export const autoTweak = defineTweak({
       values: ["archive", "keep"],
       labels: ["Archive", "Keep"],
       default: "archive",
+    },
+    {
+      id: "modelPool",
+      title: "Models",
+      description:
+        "Models Auto may route to. Turn one off to exclude it from every role; OpenCode still offers it.",
+      category: "Models",
+      kind: "list",
+      default: {},
+      entries: (source) => {
+        const models = source.models.flatMap((value) => {
+          const model = toAutoModel(value)
+          return model ? [model] : []
+        })
+
+        return models.map((model) => {
+          const price = priceFor(model.prices, 0)
+          const cost = price
+            ? `${formatRate(price.input)}/M in · ${formatRate(price.output)}/M out`
+            : "no price"
+          const modalities = [
+            model.input.length > 0 ? model.input.join("/") : "text",
+            model.tools ? "tools" : "no tools",
+          ]
+          return {
+            id: `${model.providerID}/${model.id}`,
+            label: model.name,
+            detail: `${model.providerID} · ${cost} · ${modalities.join(" · ")}${
+              isFreeModel(model) ? " · free" : ""
+            }`,
+            control: { kind: "toggle" as const, default: true },
+          }
+        })
+      },
+    },
+    {
+      id: "providers",
+      title: "Providers",
+      description: "Providers Auto may use. Turn one off to exclude all of its models.",
+      category: "Models",
+      kind: "list",
+      default: {},
+      entries: (source) => {
+        const counts = new Map<string, number>()
+        for (const value of source.models) {
+          const model = toAutoModel(value)
+          if (!model) continue
+          counts.set(model.providerID, (counts.get(model.providerID) ?? 0) + 1)
+        }
+
+        return [...counts]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([provider, count]) => ({
+            id: provider,
+            label: provider,
+            detail: `${count} model${count === 1 ? "" : "s"}`,
+            control: { kind: "toggle" as const, default: true },
+          }))
+      },
     },
     {
       id: "budgetMode",
