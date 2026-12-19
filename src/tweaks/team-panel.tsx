@@ -2,6 +2,7 @@ import type { Context, SlotMap } from "@opencode/plugin/tui/context"
 import { TextAttributes } from "@opentui/core"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { autoSetting, autoTweak } from "./auto"
+import { composerAgent } from "./model-note"
 import type { SettingsStore } from "./settings"
 import {
   isAutoActive,
@@ -72,10 +73,18 @@ export function TeamPanel(props: {
   // The panel shows before the first message: the composer's live selection
   // already says whether the user sits on Auto.
   const autoActive = createMemo(() => {
+    // The composer's agent label only lives in the render tree: re-read it on
+    // the tick so a Shift+Tab is followed without waiting for a message.
+    now()
     const session = props.context.data.session.get(props.input.sessionID)
     const live = props.context.ui.model.current()
+    const current = composerAgent(props.context.renderer.root, agents())
     return isAutoActive({
-      ...(session?.agent ? { sessionAgent: session.agent } : {}),
+      ...(current
+        ? { sessionAgent: current }
+        : session?.agent
+          ? { sessionAgent: session.agent }
+          : {}),
       ...(live ? { live } : {}),
       agents: agents(),
     })

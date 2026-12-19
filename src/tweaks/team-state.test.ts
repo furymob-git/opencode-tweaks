@@ -120,6 +120,8 @@ describe("team roster", () => {
     expect(isAutoActive({ live: { providerID: "p", modelID: "x" }, agents })).toBe(false)
     expect(isAutoActive({ agents })).toBe(false)
     expect(isAutoActive({ sessionAgent: "auto" })).toBe(true)
+    // Build using the model Auto routed is still Build.
+    expect(isAutoActive({ sessionAgent: "build", live, agents })).toBe(false)
   })
 })
 
