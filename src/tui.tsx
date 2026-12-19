@@ -1,10 +1,13 @@
 import { Plugin } from "@opencode/plugin/tui"
+import { TextAttributes } from "@opentui/core"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
 import { openAutoCalibrateDialog } from "./tweaks/auto-calibrate-dialog"
 import { startAuto } from "./tweaks/auto-sync"
 import { openAutoTraceDialog } from "./tweaks/auto-trace-dialog"
 import { openTweaksMenu } from "./tweaks/menu"
+import { startModelNote } from "./tweaks/model-note"
+import { ModelNoteMarker } from "./tweaks/model-note-marker"
 import { ModelPanel } from "./tweaks/model-panel"
 import { portableSetting, portableTweak } from "./tweaks/portable"
 import { openPortableDialog } from "./tweaks/portable-dialog"
@@ -33,6 +36,7 @@ export default Plugin.define({
   setup(context) {
     const store = createSettingsStore(context)
     const usage = createUsageInjector(context)
+    const note = startModelNote(context, { italic: TextAttributes.ITALIC })
     const portable = startPortable(context, store)
     const progress = startProgress(context, store)
     const auto = startAuto(context, store)
@@ -73,12 +77,15 @@ export default Plugin.define({
     context.ui.slot({
       prepend: "session.composer.top",
       render: (input) => (
-        <ProgressStrip
-          context={context}
-          store={store}
-          progress={progress}
-          sessionID={input.sessionID}
-        />
+        <>
+          <ModelNoteMarker context={context} store={store} note={note} />
+          <ProgressStrip
+            context={context}
+            store={store}
+            progress={progress}
+            sessionID={input.sessionID}
+          />
+        </>
       ),
     })
 
@@ -275,6 +282,7 @@ export default Plugin.define({
       portable.dispose()
       auto.dispose()
       usage.dispose()
+      note.dispose()
     }
   },
 })
