@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  cleanModelName,
   compactModelName,
+  displayNames,
   isAutoActive,
   peekLines,
   roleOf,
@@ -187,6 +189,33 @@ describe("team groups", () => {
     expect(variantOf({ variant: "default" })).toBeUndefined()
     expect(variantOf({ variant: " max " })).toBe("max")
     expect(variantOf(undefined)).toBeUndefined()
+  })
+
+  it("cleans release and access noise from a model name", () => {
+    expect(cleanModelName("SubQ Savant 1.4 Free")).toBe("SubQ Savant 1.4")
+    expect(cleanModelName("Gemini 4 Carbon (High)")).toBe("Gemini 4 Carbon")
+    expect(cleanModelName("DeepSeek V4.1 Flash Preview")).toBe("DeepSeek V4.1 Flash")
+    expect(cleanModelName("Free")).toBe("Free")
+  })
+
+  it("keeps full names when cleaning would collide", () => {
+    const names = new Map([
+      ["p/a", "DeepSeek V4.1 Flash Free"],
+      ["p/b", "DeepSeek V4.1 Flash Preview"],
+      ["p/c", "SubQ Savant 1.4 Free"],
+    ])
+    const shown = displayNames(
+      [
+        { providerID: "p", id: "a" },
+        { providerID: "p", id: "b" },
+        { providerID: "p", id: "c" },
+      ],
+      names,
+    )
+
+    expect(shown.get("p/a")).toBe("DeepSeek V4.1 Flash Free")
+    expect(shown.get("p/b")).toBe("DeepSeek V4.1 Flash Preview")
+    expect(shown.get("p/c")).toBe("SubQ Savant 1.4")
   })
 
   it("shortens a task title without its role prefix", () => {

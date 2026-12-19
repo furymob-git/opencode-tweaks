@@ -223,6 +223,63 @@ export function compactModelName(name: string, max = 14): string {
   return `${flat.slice(0, Math.max(1, max - 1))}…`
 }
 
+/** Release and access words that say nothing about which model it is. */
+const NOISE_WORDS = new Set([
+  "free",
+  "preview",
+  "latest",
+  "experimental",
+  "exp",
+  "beta",
+  "alpha",
+  "rc",
+  "instruct",
+  "chat",
+  "base",
+  "it",
+])
+
+/**
+ * The model name without release and access noise: `SubQ Savant 1.4 Free`
+ * reads `SubQ Savant 1.4`, and a parenthesized tag is dropped. A name made
+ * only of noise keeps its words.
+ */
+export function cleanModelName(name: string): string {
+  const words = name
+    .replace(/\([^)]*\)/g, " ")
+    .split(/\s+/)
+    .filter((word) => word.length > 0)
+  const kept = words.filter(
+    (word) => !NOISE_WORDS.has(word.toLowerCase().replace(/[^a-z0-9]/gi, "")),
+  )
+  const result = (kept.length > 0 ? kept : words).join(" ").trim()
+  return result.length > 0 ? result : name.trim()
+}
+
+/**
+ * Display names for the models on screen: cleaned, unless two of them would
+ * then read the same, in which case both keep their full name so the rows stay
+ * distinguishable.
+ */
+export function displayNames(
+  models: readonly { providerID: string; id: string }[],
+  names: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  const refs = [...new Set(models.map((model) => `${model.providerID}/${model.id}`))]
+  const full = new Map(refs.map((ref) => [ref, names.get(ref) ?? ref.split("/")[1] ?? ref]))
+  const cleaned = new Map(refs.map((ref) => [ref, cleanModelName(full.get(ref) ?? ref)]))
+
+  const counts = new Map<string, number>()
+  for (const value of cleaned.values()) counts.set(value, (counts.get(value) ?? 0) + 1)
+
+  return new Map(
+    refs.map((ref) => {
+      const clean = cleaned.get(ref) ?? ref
+      return [ref, (counts.get(clean) ?? 0) > 1 ? (full.get(ref) ?? clean) : clean]
+    }),
+  )
+}
+
 /** A task title without its role prefix, short enough for the row's right side. */
 export function shortTitle(title: string | undefined, max = 12): string | undefined {
   const flat = title

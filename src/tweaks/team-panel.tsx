@@ -7,6 +7,7 @@ import type { SettingsStore } from "./settings"
 import { openTeamRanking } from "./team-ranking-page"
 import {
   compactModelName,
+  displayNames,
   isAutoActive,
   peekLines,
   readTeam,
@@ -83,6 +84,16 @@ export function TeamPanel(props: {
         ]),
       ),
   )
+  // Names of the models actually on screen, cleaned unless two would collide.
+  const shownNames = createMemo(() =>
+    displayNames(
+      [
+        ...roster().flatMap((role) => (role.model ? [role.model] : [])),
+        ...rows().flatMap((row) => (row.model ? [row.model] : [])),
+      ],
+      modelNames(),
+    ),
+  )
   const groups = createMemo(() => teamGroups(rows()))
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set<string>())
   const [spin, setSpin] = createSignal(0)
@@ -113,7 +124,11 @@ export function TeamPanel(props: {
 
   /** The catalog's display name for a model, falling back to its ID. */
   const modelName = (model: { providerID: string; id: string } | undefined) =>
-    model ? (modelNames().get(`${model.providerID}/${model.id}`) ?? model.id) : undefined
+    model
+      ? (shownNames().get(`${model.providerID}/${model.id}`) ??
+        modelNames().get(`${model.providerID}/${model.id}`) ??
+        model.id)
+      : undefined
 
   /** One narrow column: compact name, then the variant when it is meaningful. */
   const modelText = (
@@ -196,19 +211,15 @@ export function TeamPanel(props: {
                       <Show when={group.rows.length > 1}>
                         <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
                       </Show>
+                      <text fg={theme().text.muted} wrapMode="none">
+                        {group.model
+                          ? compactModelName(modelName(group.model) ?? "-", 16)
+                          : "mixed"}
+                      </text>
                     </box>
                     <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
                   </box>
                   <Show when={isOpen(group.id)}>
-                    {/* One model line for the group instead of the same
-                        truncated name on every row: the titles get the room. */}
-                    <Show when={group.model}>
-                      {(model: () => { providerID: string; id: string; variant?: string }) => (
-                        <box paddingLeft={2}>
-                          <text fg={theme().text.muted}>{modelText(model(), 24)}</text>
-                        </box>
-                      )}
-                    </Show>
                     <For each={group.rows.slice(0, 8)}>
                       {(row, index) => (
                         <box
@@ -239,7 +250,7 @@ export function TeamPanel(props: {
                           </Show>
                           <box flexGrow={1} flexDirection="row">
                             <text fg={theme().text.muted} wrapMode="none">
-                              {shortTitle(row.title, group.model ? 24 : 11) ?? `#${index() + 1}`}
+                              {shortTitle(row.title, group.model ? 26 : 11) ?? `#${index() + 1}`}
                             </text>
                           </box>
                         </box>
