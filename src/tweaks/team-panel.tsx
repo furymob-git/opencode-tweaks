@@ -22,7 +22,6 @@ import {
   teamRows,
   teamSummary,
   titleRole,
-  variantOf,
 } from "./team-state"
 
 /** The name the detail panel registers under in the session panel slot. */
@@ -138,16 +137,6 @@ export function TeamPanel(props: {
         model.id)
       : undefined
 
-  /** One narrow column: compact name, then the variant when it is meaningful. */
-  const modelText = (
-    model: { providerID: string; id: string; variant?: string } | undefined,
-    max = 13,
-  ): string => {
-    const name = modelName(model)
-    if (!name) return "-"
-    const variant = variantOf(model)
-    return `${compactModelName(name, max)}${variant ? ` · ${variant}` : ""}`
-  }
   // The panel shows before the first message: the composer's live selection
   // already says whether the user sits on Auto.
   const autoActive = createMemo(() => {
@@ -189,10 +178,25 @@ export function TeamPanel(props: {
               const group = line.group
               if (!group) {
                 return (
-                  <box flexDirection="row" gap={1} onMouseUp={() => inspect(line.id)}>
-                    <text fg={theme().text.muted}>○</text>
-                    <text fg={theme().text.base}>{titleRole(line.role)}</text>
-                    <text fg={theme().text.muted}>{modelText(line.model, 16)}</text>
+                  <box
+                    flexDirection="row"
+                    gap={1}
+                    justifyContent="space-between"
+                    onMouseUp={() => inspect(line.id)}
+                  >
+                    <box flexDirection="row" gap={1}>
+                      <text fg={theme().text.muted}>○</text>
+                      <text fg={theme().text.base}>{titleRole(line.role)}</text>
+                    </box>
+                    <box flexDirection="row" gap={1}>
+                      <text fg={theme().text.muted} wrapMode="none">
+                        {compactModelName(modelName(line.model) ?? "-", 16)}
+                      </text>
+                      {/* Nothing to expand yet: the same arrow, dimmed. */}
+                      <text fg={theme().text.muted} opacity={0.45}>
+                        ▸
+                      </text>
+                    </box>
                   </box>
                 )
               }
