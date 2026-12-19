@@ -9,10 +9,18 @@ import { spendTweak } from "./spend"
 import { tokensTweak } from "./tokens"
 import {
   choicesFor,
+  cycleEntry,
   defineTweak,
   displayValue,
+  entryLabel,
+  entryValue,
   isSettingValue,
+  type ListEntry,
+  listEntries,
+  listSummary,
+  listValues,
   nextValue,
+  setEntry,
   type Tweak,
   type TweakSetting,
 } from "./types"
@@ -400,5 +408,85 @@ describe("portableTweak", () => {
       marker: true,
       tabs: true,
     })
+  })
+})
+
+describe("list settings", () => {
+  const modelEntry: ListEntry = { id: "p/fast", label: "Fast", control: { kind: "toggle" } }
+  const levelEntry: ListEntry = {
+    id: "p/big",
+    label: "Big",
+    control: { kind: "select", values: ["low", "high"], labels: ["Low", "High"] },
+  }
+  const widthEntry: ListEntry = {
+    id: "p/wide",
+    label: "Wide",
+    control: { kind: "number", min: 0, max: 10, step: 2, default: 4 },
+  }
+  const list: TweakSetting = {
+    id: "models",
+    title: "Models",
+    description: "Pick models.",
+    category: "Models",
+    kind: "list",
+    default: {},
+    entries: () => [modelEntry, levelEntry, widthEntry],
+  }
+
+  it("accepts an object default and rejects a primitive one", () => {
+    expect(() =>
+      defineTweak({ id: "t", title: "T", description: "d", section: "s", settings: [list] }),
+    ).not.toThrow()
+    expect(() =>
+      defineTweak({
+        id: "t",
+        title: "T",
+        description: "d",
+        section: "s",
+        settings: [{ ...list, default: true }],
+      }),
+    ).toThrow("needs an object default")
+  })
+
+  it("validates the record shape", () => {
+    expect(isSettingValue(list, {})).toBe(true)
+    expect(isSettingValue(list, { "p/fast": false, "p/wide": 6 })).toBe(true)
+    expect(isSettingValue(list, [])).toBe(false)
+    expect(isSettingValue(list, "all")).toBe(false)
+    expect(isSettingValue(list, { "p/fast": {} })).toBe(false)
+  })
+
+  it("resolves entries and falls back to each control's default", () => {
+    expect(listEntries(list, { models: [], providers: [] })).toHaveLength(3)
+    expect(entryValue(modelEntry, {})).toBe(true)
+    expect(entryValue(levelEntry, {})).toBe("low")
+    expect(entryValue(widthEntry, {})).toBe(4)
+    expect(entryValue(modelEntry, { "p/fast": false })).toBe(false)
+  })
+
+  it("labels entries", () => {
+    expect(entryLabel(modelEntry, {})).toBe("on")
+    expect(entryLabel(modelEntry, { "p/fast": false })).toBe("off")
+    expect(entryLabel(levelEntry, { "p/big": "high" })).toBe("High")
+    expect(entryLabel(widthEntry, {})).toBe("4")
+  })
+
+  it("cycles each control", () => {
+    expect(cycleEntry(modelEntry, true, 1)).toBe(false)
+    expect(cycleEntry(levelEntry, "low", 1)).toBe("high")
+    expect(cycleEntry(levelEntry, "low", -1)).toBe("high")
+    expect(cycleEntry(widthEntry, 4, 1)).toBe(6)
+    expect(cycleEntry(widthEntry, 10, 1)).toBe(10)
+    expect(cycleEntry(widthEntry, 0, -1)).toBe(0)
+  })
+
+  it("stores one entry and summarizes the list", () => {
+    const values = setEntry({}, "p/fast", false)
+    expect(values).toEqual({ "p/fast": false })
+    expect(listValues(values)).toEqual(values)
+    expect(listValues("nope")).toEqual({})
+    expect(listSummary([modelEntry, levelEntry], {})).toBe("2/2 on")
+    expect(listSummary([modelEntry, levelEntry], values)).toBe("1/2 on")
+    expect(listSummary([], { a: true })).toBe("1 entries")
   })
 })
