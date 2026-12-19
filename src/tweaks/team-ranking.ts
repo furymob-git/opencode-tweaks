@@ -12,15 +12,30 @@ export interface RankingEntry {
   readonly reasoning: boolean
   readonly variants: number
   readonly speed: number
+  /** Effort variant the router would run, empty when none applies. */
+  readonly variant: string
+  /** Effort the role asks for, 0..5. */
+  readonly effort: number
+  /** Whether this is the model the current team routes for the role. */
+  readonly chosen: boolean
 }
 
 export interface RankingReport {
   readonly role: string
   readonly title: string
+  readonly profile: string
+  readonly contextTarget: number
+  readonly variantRouting: boolean
   readonly entries: readonly RankingEntry[]
 }
 
-/** Entries per page: each draws a facts line and one bar per factor. */
+/** One entry with its true rank (1 = best). */
+export interface RankedEntry {
+  readonly entry: RankingEntry
+  readonly rank: number
+}
+
+/** Entries per page: each draws a facts line, a total and one bar per factor. */
 export const RANKING_PAGE = 4
 
 /** The order factors are drawn in, matching the routing weights. */
@@ -52,14 +67,28 @@ export function clampPage(page: number, total: number, size = RANKING_PAGE): num
   return Math.max(0, Math.min(pageCount(total, size) - 1, Math.round(page)))
 }
 
-/** One page of entries, clamped to the last page. */
-export function pageSlice<T>(entries: readonly T[], page: number, size = RANKING_PAGE): T[] {
-  const start = clampPage(page, entries.length, size) * size
-  return entries.slice(start, start + size)
+/**
+ * One page of the ranking, weakest page first. The server sends the best model
+ * first, so the view reverses it: page 1 holds the weakest models and the last
+ * page the strongest, which is the page the dialog opens on. Inside a page the
+ * best model is on top, and `rank` keeps the true position (1 = best).
+ */
+export function pageEntries(
+  entries: readonly RankingEntry[],
+  page: number,
+  size = RANKING_PAGE,
+): RankedEntry[] {
+  const ascending = [...entries].reverse()
+  const start = clampPage(page, ascending.length, size) * size
+
+  return ascending
+    .slice(start, start + size)
+    .map((entry, index) => ({ entry, rank: ascending.length - (start + index) }))
+    .reverse()
 }
 
 /** A fixed-width bar of `value` against `max`, by magnitude. */
-export function bar(value: number, max: number, width = 16): string {
+export function bar(value: number, max: number, width = 18): string {
   const ratio = max > 0 ? Math.min(1, Math.abs(value) / max) : 0
   const filled = Math.round(ratio * width)
   return `${"█".repeat(filled)}${"░".repeat(Math.max(0, width - filled))}`

@@ -4,10 +4,13 @@ import {
   clampPage,
   formatContext,
   pageCount,
-  pageSlice,
+  pageEntries,
   partScale,
+  type RankingEntry,
   signed,
 } from "./team-ranking"
+
+const entry = (model: string): RankingEntry => ({ model }) as RankingEntry
 
 describe("ranking view helpers", () => {
   it("pages entries and clamps the page", () => {
@@ -16,8 +19,22 @@ describe("ranking view helpers", () => {
     expect(pageCount(8, 2)).toBe(4)
     expect(clampPage(5, 9)).toBe(2)
     expect(clampPage(-1, 9)).toBe(0)
-    expect(pageSlice([1, 2, 3, 4, 5, 6, 7, 8, 9], 2)).toEqual([9])
-    expect(pageSlice([1, 2, 3], 9)).toEqual([1, 2, 3])
+    expect(clampPage(9, 3)).toBe(0)
+  })
+
+  it("pages from the weakest page, with the best model on top of each", () => {
+    const entries = ["a", "b", "c", "d", "e"].map(entry)
+
+    expect(pageEntries(entries, 0, 2).map((row) => [row.entry.model, row.rank])).toEqual([
+      ["d", 4],
+      ["e", 5],
+    ])
+    expect(pageEntries(entries, 1, 2).map((row) => [row.entry.model, row.rank])).toEqual([
+      ["b", 2],
+      ["c", 3],
+    ])
+    expect(pageEntries(entries, 2, 2).map((row) => [row.entry.model, row.rank])).toEqual([["a", 1]])
+    expect(pageEntries(entries, 99, 2).map((row) => row.entry.model)).toEqual(["a"])
   })
 
   it("draws a fixed-width bar by magnitude", () => {
