@@ -3,9 +3,13 @@ import {
   isAutoActive,
   peekLines,
   roleOf,
+  SPINNER,
   shortModel,
+  spinnerFrame,
+  type TeamNode,
   teamCounts,
   teamFamily,
+  teamGroups,
   teamRoster,
   teamRows,
   teamSummary,
@@ -122,6 +126,56 @@ describe("team roster", () => {
     expect(isAutoActive({ sessionAgent: "auto" })).toBe(true)
     // Build using the model Auto routed is still Build.
     expect(isAutoActive({ sessionAgent: "build", live, agents })).toBe(false)
+  })
+})
+
+describe("team groups", () => {
+  function node(overrides: Partial<TeamNode> & Pick<TeamNode, "id" | "agent">): TeamNode {
+    return {
+      depth: 1,
+      status: "idle",
+      created: 0,
+      cost: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ...overrides,
+    }
+  }
+
+  it("collapses rows of one agent and counts the running ones", () => {
+    const groups = teamGroups([
+      node({
+        id: "a",
+        agent: "auto-worker",
+        status: "running",
+        model: { providerID: "p", id: "m" },
+      }),
+      node({ id: "b", agent: "auto-worker", model: { providerID: "p", id: "m" } }),
+      node({ id: "c", agent: "auto-reviewer", model: { providerID: "q", id: "n" } }),
+    ])
+
+    expect(groups.map((group) => [group.role, group.rows.length, group.running])).toEqual([
+      ["worker", 2, 1],
+      ["reviewer", 1, 0],
+    ])
+    expect(groups[0]?.model).toEqual({ providerID: "p", id: "m" })
+    expect(groups[0]?.models).toBe(1)
+  })
+
+  it("reports mixed models instead of one", () => {
+    const groups = teamGroups([
+      node({ id: "a", agent: "auto-worker", model: { providerID: "p", id: "m" } }),
+      node({ id: "b", agent: "auto-worker", model: { providerID: "q", id: "n" } }),
+    ])
+
+    expect(groups[0]?.model).toBeUndefined()
+    expect(groups[0]?.models).toBe(2)
+  })
+
+  it("animates through every spinner frame and wraps both ways", () => {
+    expect(spinnerFrame(0)).toBe(SPINNER[0])
+    expect(spinnerFrame(SPINNER.length)).toBe(SPINNER[0])
+    expect(spinnerFrame(-1)).toBe(SPINNER.at(-1))
+    expect(new Set(SPINNER.map((_, index) => spinnerFrame(index))).size).toBe(SPINNER.length)
   })
 })
 

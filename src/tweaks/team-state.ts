@@ -153,6 +153,55 @@ export function teamRows(nodes: readonly TeamNode[]): TeamNode[] {
     )
 }
 
+/**
+ * Frames of the running marker. Braille dots animate smoothly in a terminal
+ * cell and are supported by the fonts OpenCode already asks for.
+ */
+export const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
+
+/** One spinner frame, wrapping in both directions. */
+export function spinnerFrame(tick: number): string {
+  const index = ((Math.round(tick) % SPINNER.length) + SPINNER.length) % SPINNER.length
+  return SPINNER[index] ?? SPINNER[0]
+}
+
+/** Several subagents of the same role collapsed into one line. */
+export interface TeamGroup {
+  /** The agent ID, such as `auto-worker`. */
+  readonly id: string
+  readonly role: string
+  readonly rows: readonly TeamNode[]
+  readonly running: number
+  /** The shared model, when every row of the group uses the same one. */
+  readonly model?: { providerID: string; id: string; variant?: string }
+  readonly models: number
+}
+
+/** Rows grouped by agent, in first-seen order, so six workers read as one. */
+export function teamGroups(rows: readonly TeamNode[]): TeamGroup[] {
+  const groups = new Map<string, TeamNode[]>()
+  for (const row of rows) {
+    const id = row.agent ?? "agent"
+    groups.set(id, [...(groups.get(id) ?? []), row])
+  }
+
+  return [...groups].map(([id, list]) => {
+    const refs = new Set(
+      list.flatMap((row) => (row.model ? [`${row.model.providerID}/${row.model.id}`] : [])),
+    )
+    const shared = refs.size === 1 ? list.find((row) => row.model)?.model : undefined
+
+    return {
+      id,
+      role: roleOf(id),
+      rows: list,
+      running: list.filter((row) => row.status === "running").length,
+      ...(shared ? { model: shared } : {}),
+      models: refs.size,
+    }
+  })
+}
+
 export function teamCounts(nodes: readonly TeamNode[]): TeamCounts {
   const rows = teamRows(nodes)
   const running = rows.filter((row) => row.status === "running").length
