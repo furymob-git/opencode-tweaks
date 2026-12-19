@@ -6,7 +6,8 @@ import type { SettingsStore } from "./settings"
 
 /**
  * Drives the composer marker: it marks the model line only while Auto is on,
- * the conductor model is routed, and the active session really uses that model.
+ * the conductor model is routed, and the composer's live selection is that
+ * routed model. A Shift+Tab or a `/model` change therefore updates at once.
  */
 export function ModelNoteMarker(props: {
   readonly context: Context
@@ -23,20 +24,15 @@ export function ModelNoteMarker(props: {
     }
 
     const context = props.context
+    const live = context.ui.model.current()
+    const variant = live?.variant
+    const labels =
+      context.data.location.agent.list()?.flatMap((entry) => [entry.id, entry.name]) ?? []
     const names = modelNames({
-      route: () => context.ui.router.current(),
-      session: (id) => {
-        const info = context.data.session.get(id)
-        if (!info) return undefined
-        return {
-          ...(info.agent ? { agent: info.agent } : {}),
-          ...(info.model ? { model: info.model } : {}),
-        }
-      },
+      model: () => (live ? { ...live, ...(variant ? { variant } : {}) } : undefined),
       agents: () =>
         context.data.location.agent.list()?.map((entry) => ({
           id: entry.id,
-          name: entry.name,
           ...(entry.model ? { model: entry.model } : {}),
         })),
       models: () =>
@@ -52,7 +48,7 @@ export function ModelNoteMarker(props: {
         })),
     })
 
-    props.note.show(names)
+    props.note.show(names, labels)
   })
 
   // Leaving the composer must put the host line back exactly as it was.
