@@ -154,10 +154,11 @@ export function teamRows(nodes: readonly TeamNode[]): TeamNode[] {
 }
 
 /**
- * Frames of the running marker. Braille dots animate smoothly in a terminal
- * cell and are supported by the fonts OpenCode already asks for.
+ * Frames of the running marker: a filled dot then a half circle turning
+ * clockwise. Every glyph is a plain geometric shape, so it renders in any
+ * terminal font; the inactive marker stays `○`.
  */
-export const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
+export const SPINNER = ["●", "◐", "◓", "◑", "◒"] as const
 
 /** One spinner frame, wrapping in both directions. */
 export function spinnerFrame(tick: number): string {

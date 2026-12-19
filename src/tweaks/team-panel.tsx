@@ -81,7 +81,7 @@ export function TeamPanel(props: {
   // The spinner only ticks while something runs; the elapsed clock stays at 1s.
   createEffect(() => {
     if (!anyRunning()) return
-    const timer = setInterval(() => setSpin((value) => value + 1), 110)
+    const timer = setInterval(() => setSpin((value) => value + 1), 140)
     onCleanup(() => clearInterval(timer))
   })
 
