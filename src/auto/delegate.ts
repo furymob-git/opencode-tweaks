@@ -1,3 +1,4 @@
+import type { CommitInput, CommitResult } from "./commit"
 import {
   cleanupWorktree,
   linkNodeModules,
@@ -45,6 +46,9 @@ export interface DelegateResult {
   readonly error?: string
   /** The isolated checkout, kept after success for the integrator. */
   readonly worktree?: string
+  /** The branch holding the worker's commit, ready for the merge queue. */
+  readonly branch?: string
+  readonly committed?: boolean
 }
 
 export interface DelegateSessionContext {
@@ -74,6 +78,8 @@ export interface DelegateOptions {
   readonly timeoutMs?: number
   /** Whether this role gets its own worktree. Defaults to no isolation. */
   readonly worktreeFor?: (role: DelegateRole) => boolean
+  /** Commits the worker's changes so the branch can be integrated. */
+  readonly commit?: (input: CommitInput) => Promise<CommitResult>
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -241,17 +247,22 @@ export async function delegateTask(
   let childID = ""
   let worktree: WorktreeRef | undefined
   try {
+    const taskBranch = worktreeID(
+      callerSessionID,
+      input.role,
+      `${input.title ?? ""}\n${input.brief}`,
+    )
     if (wantsWorktree && directory && projectID) {
       worktree = await prepareWorktree(context as WorktreeContext, {
         projectID,
         sourceDirectory: directory,
-        id: worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`),
+        id: taskBranch,
       })
       // Reuse the main install instead of paying for one per worktree.
       linkNodeModules(worktree.checkout, directory)
     }
 
-    const childDirectory = worktree?.directory ?? directory
+    const childDirectory = worktree?.checkout ?? directory
     const created = record(
       await context.session.create({
         parentID: callerSessionID,
@@ -281,6 +292,35 @@ export async function delegateTask(
     if (outcome === "timeout") throw new Error("the subagent timed out")
 
     const report = lastReport(await context.session.context({ sessionID: childID }))
+
+    if (worktree && options.commit) {
+      const committed = await options.commit({
+        directory: worktree.checkout,
+        branch: taskBranch,
+        message: `auto: ${input.title ?? input.brief.slice(0, 60)}`,
+      })
+      if (committed.error) {
+        return {
+          sessionID: childID,
+          role: input.role,
+          status: "failed",
+          error: `could not commit the worktree: ${committed.error}`,
+          worktree: worktree.checkout,
+          branch: committed.branch,
+        }
+      }
+      return {
+        sessionID: childID,
+        role: input.role,
+        status: "done",
+        report: report?.text,
+        data: report?.data,
+        worktree: worktree.checkout,
+        branch: committed.branch,
+        committed: committed.committed,
+      }
+    }
+
     return {
       sessionID: childID,
       role: input.role,

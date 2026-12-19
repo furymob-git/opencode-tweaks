@@ -1,4 +1,6 @@
 import { Plugin } from "@opencode/plugin"
+import { worktreeCommitter } from "./auto/commit"
+import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
 import { createPlanStore, planTool } from "./auto/plan-tool"
@@ -33,6 +35,7 @@ export default Plugin.define({
           return model ? { providerID: model.providerID, id: model.id } : undefined
         },
         worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
+        commit: worktreeCommitter(processRunner()),
       }),
       integrateTool(context),
     ])

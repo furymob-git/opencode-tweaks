@@ -263,6 +263,58 @@ describe("delegating a task", () => {
     ])
   })
 
+  it("commits the worktree and records the branch", async () => {
+    const test = harness({})
+    const commits: unknown[] = []
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        worktreeFor: () => true,
+        commit: async (input) => {
+          commits.push(input)
+          return { committed: true, branch: "auto/task" }
+        },
+      },
+      "caller",
+      { role: "worker", brief: "edit", title: "task", files: [], verify: [] },
+    )
+
+    expect(commits).toEqual([
+      {
+        directory: expect.stringContaining("repo-auto-worker-"),
+        branch: expect.stringMatching(/^worker-/),
+        message: "auto: task",
+      },
+    ])
+    expect(result).toMatchObject({ status: "done", branch: "auto/task", committed: true })
+    expect(test.removedWorktrees).toEqual([])
+  })
+
+  it("keeps the worktree when the commit fails", async () => {
+    const test = harness({})
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        worktreeFor: () => true,
+        commit: async () => ({ committed: false, branch: "worker-x", error: "hook failed" }),
+      },
+      "caller",
+      { role: "worker", brief: "edit", files: [], verify: [] },
+    )
+
+    expect(result).toMatchObject({
+      status: "failed",
+      branch: "worker-x",
+      error: "could not commit the worktree: hook failed",
+    })
+    expect(result.worktree).toBeDefined()
+    expect(test.removedWorktrees).toEqual([])
+  })
+
   it("lets one call opt out of isolation", async () => {
     const test = harness({})
 
