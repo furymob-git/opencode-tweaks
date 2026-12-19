@@ -253,14 +253,9 @@ export function TeamPanel(props: {
                             >
                               {marker(row.status === "running")}
                             </text>
-                            <box width={4} flexShrink={0} justifyContent="flex-end">
-                              <text fg={theme().text.muted}>
-                                {`#${rowRanks().get(row.id) ?? "?"}`}
-                              </text>
-                            </box>
                             <box flexGrow={1} flexDirection="row">
                               <text fg={theme().text.muted} wrapMode="none">
-                                {shortTitle(row.title, group.model ? 24 : 12) ?? "-"}
+                                {shortTitle(row.title, group.model ? 25 : 12) ?? "-"}
                               </text>
                             </box>
                             <Show when={!group.model}>
@@ -268,6 +263,11 @@ export function TeamPanel(props: {
                                 {compactModelName(modelName(row.model) ?? "-", 12)}
                               </text>
                             </Show>
+                            <box width={5} flexShrink={0} justifyContent="flex-end">
+                              <text fg={theme().text.muted}>
+                                {`#${rowRanks().get(row.id) ?? "?"}`}
+                              </text>
+                            </box>
                           </box>
                         )}
                       </For>
