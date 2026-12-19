@@ -24,6 +24,7 @@ import { createSettingsStore } from "./tweaks/settings"
 import { spendSetting, spendTweak } from "./tweaks/spend"
 import { openSpendDialog } from "./tweaks/spend-dialog"
 import { createTeamView, TEAM_PANEL, TeamDetail, TeamPanel } from "./tweaks/team-panel"
+import { TeamRankingPage } from "./tweaks/team-ranking-page"
 import { readTeam, teamFamily, teamRows } from "./tweaks/team-state"
 import { createUsageInjector } from "./tweaks/usage-inject"
 import { UsageInline, UsageStatus } from "./tweaks/usage-slots"
@@ -48,6 +49,29 @@ export default Plugin.define({
     const auto = startAuto(context, store)
     const team = createTeamView(context)
     let dialogOpen = false
+
+    // The ranking is a router page, like /stats: it takes the whole screen so
+    // the variant ladder and the factor bars have room to explain themselves.
+    const disposeRanking = context.ui.router.register({
+      name: "auto-ranking",
+      render: (input) => {
+        const data = input.data ?? {}
+        const role = typeof data.role === "string" ? data.role : "auto-worker"
+        const sessionID = typeof data.sessionID === "string" ? data.sessionID : undefined
+        return (
+          <TeamRankingPage
+            context={context}
+            role={role}
+            {...(sessionID ? { sessionID } : {})}
+            close={() =>
+              context.ui.router.navigate(
+                sessionID ? { type: "session", sessionID } : { type: "home" },
+              )
+            }
+          />
+        )
+      },
+    })
 
     // One claim for every sidebar module: the host puts a gap between claims,
     // and a hidden panel would otherwise leave an empty gap behind it.
@@ -295,6 +319,7 @@ export default Plugin.define({
     }))
 
     return () => {
+      disposeRanking()
       progress.dispose()
       portable.dispose()
       auto.dispose()

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   bar,
+  bigDigits,
+  chunk,
   clampPage,
   formatContext,
   pageCount,
@@ -37,11 +39,29 @@ describe("ranking view helpers", () => {
     expect(pageEntries(entries, 99, 2).map((row) => row.entry.model)).toEqual(["a"])
   })
 
-  it("draws a fixed-width bar by magnitude", () => {
-    expect(bar(5, 10, 10)).toBe("█████░░░░░")
+  it("draws a fixed-width solid bar by magnitude", () => {
+    expect(bar(5, 10, 10)).toBe("█████     ")
     expect(bar(-10, 10, 4)).toBe("████")
-    expect(bar(1, 0, 4)).toBe("░░░░")
+    expect(bar(1, 0, 4)).toBe("    ")
     expect(bar(100, 10, 4)).toBe("████")
+  })
+
+  it("adds a half block when the fraction earns one", () => {
+    expect(bar(2, 3, 4)).toBe("██▌ ")
+    expect(bar(1, 3, 4)).toBe("█   ")
+  })
+
+  it("splits factors into rows", () => {
+    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
+    expect(chunk([], 2)).toEqual([])
+    expect(chunk([1, 2], 0)).toEqual([[1], [2]])
+  })
+
+  it("draws a number as block rows", () => {
+    expect(bigDigits("1")).toEqual(["  ██  ", "████  ", "  ██  ", "  ██  ", "██████"])
+    expect(bigDigits(".")).toEqual(["  ", "  ", "  ", "  ", "██"])
+    expect(bigDigits("-")).toEqual(["  ", "  ", "██", "  ", "  "])
+    expect(bigDigits("x")).toEqual(["", "", "", "", ""])
   })
 
   it("shares one scale across every part", () => {

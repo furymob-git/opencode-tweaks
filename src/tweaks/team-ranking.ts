@@ -14,6 +14,8 @@ export interface RankingEntry {
   readonly speed: number
   /** Effort variant the router would run, empty when none applies. */
   readonly variant: string
+  /** Every variant the model offers, for the effort ladder. */
+  readonly variantList: readonly string[]
   /** Effort the role asks for, 0..5. */
   readonly effort: number
   /** Whether this is the model the current team routes for the role. */
@@ -87,11 +89,58 @@ export function pageEntries(
     .reverse()
 }
 
-/** A fixed-width bar of `value` against `max`, by magnitude. */
+/**
+ * A fixed-width bar of `value` against `max`, by magnitude. Solid blocks with
+ * a half block when the fraction earns one, and blank space after: a dither
+ * track reads as noise in a terminal, empty space reads as the remainder.
+ */
 export function bar(value: number, max: number, width = 18): string {
   const ratio = max > 0 ? Math.min(1, Math.abs(value) / max) : 0
-  const filled = Math.round(ratio * width)
-  return `${"█".repeat(filled)}${"░".repeat(Math.max(0, width - filled))}`
+  const exact = ratio * width
+  const full = Math.floor(exact)
+  const half = exact - full >= 0.5
+  return `${"█".repeat(full)}${half ? "▌" : ""}`.padEnd(width, " ")
+}
+
+/** Splits a list into groups of at most `size`. */
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  const width = Math.max(1, Math.floor(size))
+  const groups: T[][] = []
+  for (let index = 0; index < items.length; index += width) {
+    groups.push(items.slice(index, index + width))
+  }
+  return groups
+}
+
+/** Five-row block glyphs for the poster's big number. */
+const GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  "0": ["111", "101", "101", "101", "111"],
+  "1": ["010", "110", "010", "010", "111"],
+  "2": ["111", "001", "111", "100", "111"],
+  "3": ["111", "001", "111", "001", "111"],
+  "4": ["101", "101", "111", "001", "001"],
+  "5": ["111", "100", "111", "001", "111"],
+  "6": ["111", "100", "111", "101", "111"],
+  "7": ["111", "001", "010", "010", "010"],
+  "8": ["111", "101", "111", "101", "111"],
+  "9": ["111", "101", "111", "001", "111"],
+  ".": ["0", "0", "0", "0", "1"],
+  "-": ["0", "0", "1", "0", "0"],
+}
+
+/** A number as five rows of block text, like the /stats poster. */
+export function bigDigits(value: string): string[] {
+  const glyphs: Array<readonly string[]> = []
+  for (const char of value) {
+    const glyph = GLYPHS[char]
+    if (glyph) glyphs.push(glyph)
+  }
+
+  return Array.from({ length: 5 }, (_, row) =>
+    glyphs
+      .map((glyph) => (glyph[row] ?? "").replaceAll("1", "██").replaceAll("0", "  "))
+      .join("  "),
+  )
 }
 
 /** The largest magnitude across every part, so all bars share one scale. */
