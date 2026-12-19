@@ -34,6 +34,23 @@ export function ownedPatterns(path: string): string[] {
   return [normalized, `${normalized}/**`]
 }
 
+/**
+ * Owned paths as the worktree-relative patterns the host matches. An absolute
+ * path under the workspace loses its prefix, so a planner that returns
+ * absolute paths cannot lock its own worker out.
+ */
+export function ownedFiles(files: readonly string[], directory: string | undefined): string[] {
+  if (!directory) return [...files]
+  const root = directory.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase()
+
+  return files.map((file) => {
+    const normalized = file.trim().replaceAll("\\", "/")
+    return normalized.toLowerCase().startsWith(`${root}/`)
+      ? normalized.slice(root.length + 1)
+      : file
+  })
+}
+
 export interface LimitInput {
   /** The role may write files. Read-only roles never get an edit exception. */
   readonly mayEdit: boolean

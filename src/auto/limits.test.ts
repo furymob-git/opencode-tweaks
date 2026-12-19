@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { delegationPermissions, ownedPatterns } from "./limits"
+import { delegationPermissions, ownedFiles, ownedPatterns } from "./limits"
 
 describe("delegation limits", () => {
   it("normalizes owned paths into a file pattern and a tree pattern", () => {
@@ -7,6 +7,15 @@ describe("delegation limits", () => {
     expect(ownedPatterns(".\\src\\dir\\")).toEqual(["src/dir", "src/dir/**"])
     expect(ownedPatterns("src/dir/**")).toEqual(["src/dir", "src/dir/**"])
     expect(ownedPatterns("  ")).toEqual([])
+  })
+
+  it("strips a workspace prefix from owned paths", () => {
+    expect(ownedFiles(["C:\\repo\\src\\a.ts", "src/b.ts"], "C:/repo")).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+    ])
+    expect(ownedFiles(["src/a.ts"], undefined)).toEqual(["src/a.ts"])
+    expect(ownedFiles(["D:/other/a.ts"], "C:/repo")).toEqual(["D:/other/a.ts"])
   })
 
   it("scopes edit, write and patch to the owned files", () => {
