@@ -13,6 +13,8 @@ export interface AutoPolicy {
   readonly maxParallel: ParallelSetting
   readonly subagentHistory: SubagentHistory
   readonly worktrees: WorktreeSetting
+  readonly pruning: boolean
+  readonly toolOutputTokens: number
 }
 
 export function defaultPolicy(): AutoPolicy {
@@ -23,6 +25,8 @@ export function defaultPolicy(): AutoPolicy {
     maxParallel: "auto",
     subagentHistory: "archive",
     worktrees: "auto",
+    pruning: true,
+    toolOutputTokens: 4000,
   }
 }
 
@@ -72,7 +76,14 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     maxParallel: parallelValue(value.maxParallel, current.maxParallel),
     subagentHistory: historyValue(value.subagentHistory, current.subagentHistory),
     worktrees: worktreeValue(value.worktrees, current.worktrees),
+    pruning: booleanValue(value.pruning, current.pruning),
+    toolOutputTokens: tokensValue(value.toolOutputTokens, current.toolOutputTokens),
   }
+}
+
+function tokensValue(value: unknown, fallback: number): number {
+  const number = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(number) && number >= 500 && number <= 20_000 ? number : fallback
 }
 
 /** Workers a turn may run at once, from the setting and the ready task count. */

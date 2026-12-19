@@ -54,6 +54,8 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       maxParallel: String(setting("maxParallel")),
       subagentHistory: String(setting("subagentHistory")),
       worktrees: String(setting("worktrees")),
+      pruning: setting("pruning") === "auto",
+      toolOutputTokens: Number(setting("toolOutputTokens")),
     }
 
     pending = pending.then(async () => {

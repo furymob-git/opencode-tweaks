@@ -10,6 +10,8 @@ describe("auto policy", () => {
       maxParallel: "auto",
       subagentHistory: "archive",
       worktrees: "auto",
+      pruning: true,
+      toolOutputTokens: 4000,
     })
   })
 
@@ -21,6 +23,8 @@ describe("auto policy", () => {
       maxParallel: 2,
       subagentHistory: "keep",
       worktrees: "always",
+      pruning: false,
+      toolOutputTokens: 8000,
     })
 
     expect(next).toEqual({
@@ -30,6 +34,8 @@ describe("auto policy", () => {
       maxParallel: 2,
       subagentHistory: "keep",
       worktrees: "always",
+      pruning: false,
+      toolOutputTokens: 8000,
     })
 
     expect(
@@ -38,6 +44,8 @@ describe("auto policy", () => {
         planFirst: "sometimes",
         maxParallel: 9,
         enabled: "yes",
+        pruning: "yes",
+        toolOutputTokens: 1,
       }),
     ).toEqual(next)
   })
@@ -50,6 +58,8 @@ describe("auto policy", () => {
       maxParallel: 4,
       subagentHistory: "archive",
       worktrees: "auto",
+      pruning: true,
+      toolOutputTokens: 4000,
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })
