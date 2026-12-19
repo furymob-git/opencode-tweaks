@@ -2,109 +2,151 @@ import { type HostText, hostTexts } from "./usage-inject"
 
 /**
  * The host draws the composer's `agent · model · provider · effort` line itself
- * and publishes no slot inside it. Like the usage injector, this module is a
- * deliberate exception: it only sets the italic bit on the line's spans and
- * restores the exact previous attributes, so it can never change or remove the
- * text the host wrote.
+ * and publishes no slot inside it. Its structure, read from the shipped TUI, is
+ * a container box holding the agent text next to a model box, which holds the
+ * model, provider and variant as separate text nodes.
  *
- * It runs only when the active session uses the Auto conductor with the routed
- * model: a `/model` override is not marked as automatic.
+ * Like the usage injector, this module is a deliberate exception: it only sets
+ * the italic bit on those text nodes and restores their exact previous
+ * attributes, so it can never change or remove what the host wrote.
+ *
+ * It marks only the Auto conductor with its routed model: a `/model` override
+ * is not presented as automatic.
  */
 
-/** One child text span of a host line, mutable through its attributes. */
-export interface StyledNode {
-  readonly children?: (string | StyledNode)[]
+/** A host text node, which may carry style attributes and a parent renderable. */
+export interface StyledText extends HostText {
   attributes?: number
+  readonly parent?: unknown
 }
 
-function childrenOf(node: StyledNode): readonly (string | StyledNode)[] {
-  const text = node as { getTextChildren?: () => readonly unknown[] }
-  if (typeof text.getTextChildren === "function") {
-    return text.getTextChildren() as (string | StyledNode)[]
+interface HostBranch {
+  getChildren?(): readonly unknown[]
+}
+
+function childrenOf(value: unknown): readonly unknown[] {
+  const branch = value as HostBranch | null
+  if (!branch || typeof branch.getChildren !== "function") return []
+  try {
+    return branch.getChildren()
+  } catch {
+    return []
   }
-  return node.children ?? []
 }
 
-function isSpan(value: unknown): value is StyledNode {
-  const node = value as Partial<StyledNode> | null
-  return !!node && typeof node === "object" && Array.isArray(childrenOf(node as StyledNode))
+function plainOf(value: unknown): string | undefined {
+  const text = value as { plainText?: unknown } | null
+  return typeof text?.plainText === "string" ? text.plainText : undefined
 }
 
-/** The line's text children, in order. */
-function spansOf(text: HostText): StyledNode[] {
-  return text.getTextChildren().filter(isSpan)
+function parentOf(value: unknown): unknown {
+  return (value as { parent?: unknown } | null)?.parent
 }
 
-export interface ModelLine {
-  readonly text: HostText
-  /** Every span after the agent name: model, provider and effort. */
-  readonly body: readonly StyledNode[]
+export interface ModelNames {
+  /** The composer's agent label, such as `Auto`. */
+  readonly agent: string
+  readonly model: string
+  readonly provider?: string
+  readonly variant?: string
+}
+
+export interface ModelTargets {
+  readonly model: StyledText
+  readonly provider?: StyledText
+  readonly variant?: StyledText
+}
+
+function sameLabel(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase()
 }
 
 /**
- * The composer line for one of the prefixes, last in tree order. Message
- * footers carry a throughput or ttft figure, so they are skipped: the composer
- * line is the only one without them.
+ * The model line's text nodes for these names, or undefined. It anchors on the
+ * agent label and then requires the model text in a sibling box, so a model
+ * picker or a transcript line that repeats the model name is not matched.
  */
-export function findModelLine(
+export function findModelTargets(
   root: { getChildren(): readonly unknown[] },
-  prefixes: readonly string[],
-): ModelLine | undefined {
-  if (prefixes.length === 0) return undefined
-
-  let found: HostText | undefined
+  names: ModelNames,
+): ModelTargets | undefined {
   for (const text of hostTexts(root)) {
-    const plain = text.plainText
-    if (/ tok\/s| ttft/.test(plain)) continue
-    if (!prefixes.some((prefix) => plain.startsWith(prefix))) continue
-    found = text
+    if (!sameLabel(text.plainText, names.agent)) continue
+
+    const container = parentOf(text)
+    for (const child of childrenOf(container)) {
+      const siblings = childrenOf(child)
+      if (siblings.length === 0) continue
+
+      const model = siblings.find((entry) => plainOf(entry) === names.model) as
+        | StyledText
+        | undefined
+      if (!model) continue
+
+      const provider = names.provider
+        ? (siblings.find((entry) => plainOf(entry) === names.provider) as StyledText | undefined)
+        : undefined
+      const variant = names.variant
+        ? (siblings.find((entry) => plainOf(entry) === names.variant) as StyledText | undefined)
+        : undefined
+
+      return {
+        model,
+        ...(provider ? { provider } : {}),
+        ...(variant ? { variant } : {}),
+      }
+    }
   }
 
-  if (!found) return undefined
-  const spans = spansOf(found)
-  // The first span is the agent name; only the rest is marked.
-  return { text: found, body: spans.slice(1) }
+  return undefined
 }
 
 export interface ModelLineContext {
   readonly route: () => { readonly type: string; readonly sessionID?: string } | undefined
-  readonly session: (
-    id: string,
-  ) => { readonly agent?: string; readonly model?: { providerID: string; id: string } } | undefined
+  readonly session: (id: string) =>
+    | {
+        readonly agent?: string
+        readonly model?: { providerID: string; id: string; variant?: string }
+      }
+    | undefined
   readonly agents: () =>
     | readonly { id: string; name: string; model?: { providerID: string; id: string } }[]
     | undefined
-  readonly models: () =>
-    | readonly { providerID: string; modelID: string; name: string }[]
-    | undefined
+  readonly models: () => readonly { providerID: string; id: string; name: string }[] | undefined
+  readonly providers: () => readonly { id: string; name: string }[] | undefined
 }
 
 /**
- * The prefixes to match for the active session, most precise first, or nothing
- * when the displayed model is not the Auto-routed one.
+ * The names to match for the active session, or nothing when the displayed
+ * model is not the Auto-routed one.
  */
-export function modelLinePrefixes(context: ModelLineContext): string[] {
+export function modelNames(context: ModelLineContext): ModelNames | undefined {
   const route = context.route()
-  if (route?.type !== "session" || !route.sessionID) return []
+  if (route?.type !== "session" || !route.sessionID) return undefined
 
   const session = context.session(route.sessionID)
-  if (session?.agent !== "auto" || !session.model) return []
+  if (session?.agent !== "auto" || !session.model) return undefined
 
   const agent = context.agents()?.find((entry) => entry.id === "auto")
-  if (!agent?.model) return []
+  if (!agent?.model) return undefined
   // A `/model` override wins in the host; do not call it automatic.
   if (agent.model.providerID !== session.model.providerID || agent.model.id !== session.model.id) {
-    return []
+    return undefined
   }
 
   const model = context
     .models()
     ?.find(
-      (entry) =>
-        entry.providerID === session.model?.providerID && entry.modelID === session.model?.id,
+      (entry) => entry.providerID === session.model?.providerID && entry.id === session.model?.id,
     )
-  const full = `${agent.name} · ${model?.name ?? session.model.id}`
-  return [full, `${agent.name} · `]
+  const provider = context.providers()?.find((entry) => entry.id === session.model?.providerID)
+
+  return {
+    agent: agent.name,
+    model: model?.name ?? session.model.id,
+    ...(provider ? { provider: provider.name } : {}),
+    ...(session.model.variant ? { variant: session.model.variant } : {}),
+  }
 }
 
 export interface ModelNoteOptions {
@@ -114,18 +156,18 @@ export interface ModelNoteOptions {
 }
 
 export interface ModelNote {
-  /** Marks the line for these prefixes, or restores it when the list is empty. */
-  show(prefixes: readonly string[]): void
+  /** Marks the line for these names, or restores it when they are missing. */
+  show(names: ModelNames | undefined): void
   dispose(): void
 }
 
-/** Keeps the spans italic while the prefixes match, and puts them back after. */
+/** Keeps the line italic while the names match, and puts it back after. */
 export function startModelNote(
   context: { readonly renderer: { readonly root: { getChildren(): readonly unknown[] } } },
   options: ModelNoteOptions,
 ): ModelNote {
-  const saved = new Map<StyledNode, number>()
-  let prefixes: readonly string[] = []
+  const saved = new Map<StyledText, number>()
+  let names: ModelNames | undefined
   let timer: ReturnType<typeof setInterval> | undefined
 
   function restore(): void {
@@ -141,20 +183,21 @@ export function startModelNote(
 
   function repair(): void {
     try {
-      const found = findModelLine(context.renderer.root, prefixes)
-      if (!found) {
-        restore()
-        return
-      }
+      const found = names ? findModelTargets(context.renderer.root, names) : undefined
+      const targets = found
+        ? [found.model, found.provider, found.variant].filter(
+            (node): node is StyledText => node !== undefined,
+          )
+        : []
 
-      // A rebuilt line has new spans; old ones are restored and forgotten.
+      // A rebuilt line has new nodes; the old ones are restored and forgotten.
       for (const [node, value] of [...saved]) {
-        if (found.body.includes(node)) continue
+        if (targets.includes(node)) continue
         node.attributes = value
         saved.delete(node)
       }
 
-      for (const node of found.body) {
+      for (const node of targets) {
         if (!saved.has(node)) saved.set(node, node.attributes ?? 0)
         node.attributes = (node.attributes ?? 0) | options.italic
       }
@@ -175,8 +218,8 @@ export function startModelNote(
 
   return {
     show(next) {
-      prefixes = next
-      if (next.length === 0) {
+      names = next
+      if (!next) {
         stop()
         restore()
         return
@@ -185,7 +228,7 @@ export function startModelNote(
       repair()
     },
     dispose() {
-      prefixes = []
+      names = undefined
       stop()
       restore()
     },
