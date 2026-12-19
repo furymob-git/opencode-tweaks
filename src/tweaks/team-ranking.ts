@@ -20,6 +20,8 @@ export interface RankingEntry {
   readonly effort: number
   /** Whether this is the model the current team routes for the role. */
   readonly chosen: boolean
+  /** Whether a benchmark profile exists, or capability is the neutral 0.5. */
+  readonly benchmarked: boolean
 }
 
 export interface RankingReport {

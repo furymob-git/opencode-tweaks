@@ -311,7 +311,12 @@ function EntryView(props: {
         <For each={RANKING_FACTORS}>
           {(factor) => {
             const value = () => entry().parts[factor] ?? 0
-            const missing = () => factor === "speed" && entry().speed === 0
+            // No speed sample, or no benchmark profile: the factor still
+            // counts its neutral value in the total, so say so instead of
+            // drawing a full bar that looks like a maximum.
+            const missing = () =>
+              (factor === "speed" && entry().speed === 0) ||
+              (factor === "capability" && !entry().benchmarked)
             return (
               <Factor
                 label={FACTOR_TITLES[factor] ?? factor}
@@ -325,6 +330,8 @@ function EntryView(props: {
                       : props.theme.text.base
                 }
                 missing={missing()}
+                missingText={factor === "capability" ? signed(value()) : undefined}
+                note={factor === "capability" && !entry().benchmarked ? "neutral" : undefined}
                 theme={props.theme}
               />
             )
@@ -371,9 +378,11 @@ function Factor(props: {
   readonly color: string
   readonly bold?: boolean
   readonly missing?: boolean
+  readonly missingText?: string
+  readonly note?: string
   readonly theme: Context["theme"]
 }) {
-  const cells = () => fill(props.value, props.max, TRACK)
+  const cells = () => (props.missing ? 0 : fill(props.value, props.max, TRACK))
 
   return (
     <box flexDirection="row" gap={1}>
@@ -390,9 +399,12 @@ function Factor(props: {
           attributes={props.bold ? TextAttributes.BOLD : 0}
           fg={props.missing ? props.theme.text.muted : props.theme.text.base}
         >
-          {props.missing ? "n/a" : signed(props.value)}
+          {props.missing ? (props.missingText ?? "n/a") : signed(props.value)}
         </text>
       </box>
+      <Show when={props.note}>
+        <text fg={props.theme.text.muted}>{props.note}</text>
+      </Show>
     </box>
   )
 }

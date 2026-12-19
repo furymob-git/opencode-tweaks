@@ -299,6 +299,7 @@ export const Auto = Rpc.define({
                 variantList: { type: "array", items: { type: "string" } },
                 effort: { type: "number" },
                 chosen: { type: "boolean" },
+                benchmarked: { type: "boolean" },
               },
               required: [
                 "model",
@@ -316,6 +317,7 @@ export const Auto = Rpc.define({
                 "variantList",
                 "effort",
                 "chosen",
+                "benchmarked",
               ],
               additionalProperties: false,
             },

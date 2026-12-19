@@ -285,6 +285,8 @@ export default Plugin.define({
                 teamModel !== undefined &&
                 teamModel.providerID === entry.model.providerID &&
                 teamModel.id === entry.model.id,
+              benchmarked:
+                routing?.profiles?.has(`${entry.model.providerID}/${entry.model.id}`) ?? false,
             }
           }),
         }
