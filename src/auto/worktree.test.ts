@@ -17,9 +17,11 @@ import {
 describe("git workspace detection", () => {
   const flat = (path: string) => path.replaceAll("\\", "/")
 
-  it("finds a checkout above the directory", () => {
+  it("only accepts the directory itself as a checkout", () => {
     const exists = (path: string) => flat(path) === "C:/repo/.git"
-    expect(isGitWorkspace("C:/repo/src/lab", exists)).toBe(true)
+    expect(isGitWorkspace("C:/repo", exists)).toBe(true)
+    // An ancestor repository is deliberately not considered.
+    expect(isGitWorkspace("C:/repo/src/lab", exists)).toBe(false)
     expect(isGitWorkspace("C:/other", exists)).toBe(false)
   })
 

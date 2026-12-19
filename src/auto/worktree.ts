@@ -2,22 +2,20 @@ import { existsSync, lstatSync, readdirSync, rmdirSync, symlinkSync, unlinkSync 
 import { basename, dirname, join } from "node:path"
 
 /**
- * Whether a directory sits inside a git checkout. A linked worktree has a
- * `.git` file instead of a directory, so mere existence is the test. Walking
- * up covers a conductor started in a subdirectory.
+ * Whether a directory is the root of a git checkout. Only the directory
+ * itself is checked: an ancestor repository (a dotfiles repo at home, for
+ * instance) must not make an unrelated workspace look like one. A conductor
+ * started in a subdirectory therefore runs in place, which costs isolation
+ * but can never create a worktree for the wrong project.
+ *
+ * A linked worktree has a `.git` file instead of a directory, so mere
+ * existence is the test.
  */
 export function isGitWorkspace(
   directory: string,
   exists: (path: string) => boolean = existsSync,
 ): boolean {
-  let current = directory.replace(/[\\/]+$/, "")
-  for (let depth = 0; depth < 64; depth++) {
-    if (exists(join(current, ".git"))) return true
-    const parent = dirname(current)
-    if (parent === current) return false
-    current = parent
-  }
-  return false
+  return exists(join(directory.replace(/[\\/]+$/, ""), ".git"))
 }
 
 /** The worktree calls Auto uses, declared structurally. */
