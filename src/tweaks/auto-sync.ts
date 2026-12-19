@@ -19,13 +19,35 @@ export interface SpeedMessage {
   readonly time?: { readonly created?: number; readonly completed?: number }
 }
 
+/** Below this a step is too short for the clock to say anything. */
+const MIN_STEP_MS = 500
 /**
- * Output speed per model, in tokens per second, from finished messages. A
- * message without a completion time, or one that took under a second, is not
- * a speed measurement and is skipped.
+ * A step longer than this is almost always a suspend, not a generation: the
+ * machine sleeps mid-request and `completed - created` spans the whole night.
+ * Such a sample is dropped instead of ruining the model's speed.
+ */
+const MAX_STEP_MS = 20 * 60_000
+/** A model needs this much observed time before its rate is shown. */
+const MIN_OBSERVED_MS = 1000
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  if (sorted.length % 2 === 1) return sorted[middle] ?? 0
+  return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+}
+
+/**
+ * Output speed per model, in tokens per second, from finished messages.
+ *
+ * Each message gives one rate sample; the median of the samples is used so a
+ * single odd step cannot drag the whole estimate. Steps without a completion
+ * time, under half a second, or long enough to hide a suspend are skipped, and
+ * a model with under a second of clean observation gets no speed at all.
  */
 export function modelSpeeds(messages: readonly SpeedMessage[]): Record<string, number> {
-  const totals = new Map<string, { tokens: number; ms: number }>()
+  const samples = new Map<string, number[]>()
+  const observed = new Map<string, number>()
 
   for (const message of messages) {
     if (message.type !== "assistant" || !message.model) continue
@@ -33,20 +55,21 @@ export function modelSpeeds(messages: readonly SpeedMessage[]): Record<string, n
     const completed = message.time?.completed
     if (created === undefined || completed === undefined || completed <= created) continue
 
+    const elapsed = completed - created
+    if (elapsed < MIN_STEP_MS || elapsed > MAX_STEP_MS) continue
+
     const tokens = (message.tokens?.output ?? 0) + (message.tokens?.reasoning ?? 0)
     if (tokens <= 0) continue
 
     const key = `${message.model.providerID}/${message.model.id}`
-    const current = totals.get(key) ?? { tokens: 0, ms: 0 }
-    current.tokens += tokens
-    current.ms += completed - created
-    totals.set(key, current)
+    samples.set(key, [...(samples.get(key) ?? []), tokens / (elapsed / 1000)])
+    observed.set(key, (observed.get(key) ?? 0) + elapsed)
   }
 
   const speeds: Record<string, number> = {}
-  for (const [key, total] of totals) {
-    if (total.ms < 1000) continue
-    speeds[key] = Math.round((total.tokens / total.ms) * 1000 * 10) / 10
+  for (const [key, rates] of samples) {
+    if ((observed.get(key) ?? 0) < MIN_OBSERVED_MS) continue
+    speeds[key] = Math.round(median(rates) * 10) / 10
   }
   return speeds
 }

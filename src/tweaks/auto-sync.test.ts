@@ -41,4 +41,25 @@ describe("model speed", () => {
   it("ignores messages without a model", () => {
     expect(modelSpeeds([message({ model: undefined })])).toEqual({})
   })
+
+  it("drops a step that spans a suspend instead of counting hours", () => {
+    const overnight = 18 * 60 * 60 * 1000
+    expect(modelSpeeds([message({ time: { created: 0, completed: overnight } })])).toEqual({})
+
+    const speeds = modelSpeeds([
+      message({ tokens: { output: 50 }, time: { created: 0, completed: 1000 } }),
+      message({ tokens: { output: 100 }, time: { created: 1000, completed: 3000 } }),
+      message({ tokens: { output: 10 }, time: { created: 3000, completed: 3000 + overnight } }),
+    ])
+    expect(speeds).toEqual({ "p/m": 50 })
+  })
+
+  it("keeps the median so one slow step cannot drag the estimate", () => {
+    const speeds = modelSpeeds([
+      message({ tokens: { output: 100 }, time: { created: 0, completed: 1000 } }),
+      message({ tokens: { output: 100 }, time: { created: 1000, completed: 2000 } }),
+      message({ tokens: { output: 10 }, time: { created: 2000, completed: 22_000 } }),
+    ])
+    expect(speeds).toEqual({ "p/m": 100 })
+  })
 })
