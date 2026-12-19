@@ -198,6 +198,29 @@ export function titleRole(role: string): string {
   return first === undefined ? role : `${first.toUpperCase()}${role.slice(1)}`
 }
 
+/** `default` is not a variant: it is the provider's own setting. */
+export function variantOf(model: { readonly variant?: string } | undefined): string | undefined {
+  const variant = model?.variant?.trim()
+  return !variant || variant === "default" ? undefined : variant
+}
+
+/** A model name that fits a narrow column, keeping the start readable. */
+export function compactModelName(name: string, max = 14): string {
+  const flat = name.replace(/\s+/g, " ").trim()
+  if (flat.length <= max) return flat
+  return `${flat.slice(0, Math.max(1, max - 1))}…`
+}
+
+/** A task title without its role prefix, short enough for the row's right side. */
+export function shortTitle(title: string | undefined, max = 12): string | undefined {
+  const flat = title
+    ?.replace(/^[a-z-]+:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!flat) return undefined
+  return flat.length <= max ? flat : `${flat.slice(0, Math.max(1, max - 1))}…`
+}
+
 export function teamCounts(nodes: readonly TeamNode[]): TeamCounts {
   const rows = teamRows(nodes)
   const running = rows.filter((row) => row.status === "running").length
