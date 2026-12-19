@@ -48,9 +48,22 @@ export default Plugin.define({
     const team = createTeamView(context)
     let dialogOpen = false
 
+    // One claim for every sidebar module: the host puts a gap between claims,
+    // and a hidden panel would otherwise leave an empty gap behind it.
     context.ui.slot({
       append: "sidebar.content",
-      render: (input) => <TeamPanel context={context} store={store} input={input} view={team} />,
+      render: (input) => (
+        <box flexDirection="column" gap={1}>
+          <TeamPanel context={context} store={store} input={input} view={team} />
+          <QuotaPanel
+            context={context}
+            store={store}
+            sessionID={input.sessionID}
+            canPrompt={() => !dialogOpen}
+          />
+          <ModelPanel context={context} input={input} store={store} />
+        </box>
+      ),
     })
 
     context.ui.slot({
@@ -60,23 +73,6 @@ export default Plugin.define({
           <TeamDetail context={context} input={input} view={team} />
         </Show>
       ),
-    })
-
-    context.ui.slot({
-      append: "sidebar.content",
-      render: (input) => (
-        <QuotaPanel
-          context={context}
-          store={store}
-          sessionID={input.sessionID}
-          canPrompt={() => !dialogOpen}
-        />
-      ),
-    })
-
-    context.ui.slot({
-      append: "sidebar.content",
-      render: (input) => <ModelPanel context={context} input={input} store={store} />,
     })
 
     context.ui.slot({
