@@ -174,9 +174,6 @@ export interface TeamGroup {
   readonly role: string
   readonly rows: readonly TeamNode[]
   readonly running: number
-  /** The shared model, when every row of the group uses the same one. */
-  readonly model?: { providerID: string; id: string; variant?: string }
-  readonly models: number
 }
 
 /** Rows grouped by agent, in first-seen order, so six workers read as one. */
@@ -187,21 +184,18 @@ export function teamGroups(rows: readonly TeamNode[]): TeamGroup[] {
     groups.set(id, [...(groups.get(id) ?? []), row])
   }
 
-  return [...groups].map(([id, list]) => {
-    const refs = new Set(
-      list.flatMap((row) => (row.model ? [`${row.model.providerID}/${row.model.id}`] : [])),
-    )
-    const shared = refs.size === 1 ? list.find((row) => row.model)?.model : undefined
+  return [...groups].map(([id, list]) => ({
+    id,
+    role: roleOf(id),
+    rows: list,
+    running: list.filter((row) => row.status === "running").length,
+  }))
+}
 
-    return {
-      id,
-      role: roleOf(id),
-      rows: list,
-      running: list.filter((row) => row.status === "running").length,
-      ...(shared ? { model: shared } : {}),
-      models: refs.size,
-    }
-  })
+/** `worker` -> `Worker`: a role is a name, shown capitalized. */
+export function titleRole(role: string): string {
+  const first = role[0]
+  return first === undefined ? role : `${first.toUpperCase()}${role.slice(1)}`
 }
 
 export function teamCounts(nodes: readonly TeamNode[]): TeamCounts {
