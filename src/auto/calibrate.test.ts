@@ -150,6 +150,24 @@ describe("calibration run", () => {
     expect(report.entries[2]).toMatchObject({ passed: 0, total: 2 })
   })
 
+  it("drops a model that cannot answer instead of scoring it zero", async () => {
+    const report = await runCalibration({
+      tasks: microTasks(sources, 2),
+      models: [
+        { providerID: "free", id: "works", free: true },
+        { providerID: "free", id: "limited", free: true },
+      ],
+      ask: async (model, task) => {
+        if (model.id === "limited") throw new Error("rate limited")
+        return task.includes("number") ? "2" : "alpha"
+      },
+    })
+
+    expect(report.entries.map((entry) => entry.model)).toEqual(["free/works"])
+    expect(report.skipped).toEqual(["free/limited"])
+    expect(report.calls).toBe(3)
+  })
+
   it("returns nothing when no free model exists", async () => {
     const report = await runCalibration({
       tasks: microTasks(sources),

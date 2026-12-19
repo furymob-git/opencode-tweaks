@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { budgetDecision, estimateTaskCost } from "./auto/budget"
+import { calibrate } from "./auto/calibration-service"
 import { worktreeCommitter } from "./auto/commit"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
@@ -130,6 +131,22 @@ export default Plugin.define({
         const { turn } = input as { turn?: string }
         await autoTrace.flush()
         return (await autoTrace.read(turn)) ?? { turn: "", content: "" }
+      },
+      calibrate: async (input) => {
+        const { models, tasks } = input as { models?: number; tasks?: number }
+        const started = Date.now()
+        const report = await calibrate(context, { models, tasks })
+        autoTrace.span({
+          turn: "auto",
+          id: `calibrate-${started}`,
+          name: "auto.calibrate",
+          kind: "model",
+          status: "ok",
+          durationMs: Date.now() - started,
+          attributes: { "auto.models": report.entries.length, "auto.calls": report.calls },
+          output: JSON.stringify(report.entries),
+        })
+        return report
       },
       status: async () => ({
         enabled: autoPolicy.enabled,

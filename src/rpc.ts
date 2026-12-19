@@ -171,6 +171,40 @@ export const Auto = Rpc.define({
         additionalProperties: false,
       } as const,
     },
+    calibrate: {
+      input: {
+        type: "object",
+        properties: {
+          models: { type: "number" },
+          tasks: { type: "number" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          entries: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                model: { type: "string" },
+                passed: { type: "number" },
+                total: { type: "number" },
+                agreement: { type: "number" },
+                score: { type: "number" },
+              },
+              required: ["model", "passed", "total", "agreement", "score"],
+              additionalProperties: false,
+            },
+          },
+          skipped: { type: "array", items: { type: "string" } },
+          calls: { type: "number" },
+        },
+        required: ["entries", "skipped", "calls"],
+        additionalProperties: false,
+      } as const,
+    },
     status: {
       input: {
         type: "object",
