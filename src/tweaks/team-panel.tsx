@@ -12,8 +12,8 @@ import {
   peekLines,
   readTeam,
   roleOf,
+  rowLabels,
   shortModel,
-  shortTitle,
   spinnerFrame,
   teamFamily,
   teamGroups,
@@ -196,81 +196,90 @@ export function TeamPanel(props: {
             }
           >
             <For each={groups()}>
-              {(group) => (
-                <box flexDirection="column">
-                  <box
-                    flexDirection="row"
-                    gap={1}
-                    justifyContent="space-between"
-                    onMouseUp={() => toggleGroup(group.id)}
-                  >
-                    <box flexDirection="row" gap={1}>
-                      <text
-                        fg={
-                          group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
-                        }
-                      >
-                        {marker(group.running > 0)}
-                      </text>
-                      <text fg={theme().text.base}>{titleRole(group.role)}</text>
-                      <Show when={group.rows.length > 1}>
-                        <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
-                      </Show>
-                    </box>
-                    <box flexDirection="row" gap={1}>
-                      <text fg={theme().text.muted} wrapMode="none">
-                        {group.model
-                          ? compactModelName(modelName(group.model) ?? "-", 16)
-                          : "mixed"}
-                      </text>
-                      <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
-                    </box>
-                  </box>
-                  <Show when={isOpen(group.id)}>
-                    <For each={group.rows.slice(0, 8)}>
-                      {(row, index) => (
-                        <box
-                          paddingLeft={2}
-                          flexDirection="row"
-                          gap={1}
-                          onMouseUp={() => props.view.open(row.id)}
-                          onMouseDown={() => props.view.select(row.id)}
+              {(group) => {
+                const shownRows = group.rows.slice(0, 8)
+                const labels = rowLabels(shownRows, group.model ? 26 : 11)
+                return (
+                  <box flexDirection="column">
+                    <box
+                      flexDirection="row"
+                      gap={1}
+                      justifyContent="space-between"
+                      onMouseUp={() => toggleGroup(group.id)}
+                    >
+                      <box flexDirection="row" gap={1}>
+                        <text
+                          fg={
+                            group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
+                          }
                         >
-                          <text
-                            fg={
-                              row.status === "running"
-                                ? theme().text.feedback.info.base
-                                : theme().text.muted
-                            }
-                          >
-                            {marker(row.status === "running")}
-                          </text>
-                          <Show when={!group.model}>
-                            <box width={13} flexShrink={0}>
-                              <text fg={theme().text.base} wrapMode="none">
-                                {compactModelName(modelName(row.model) ?? "-", 13)}
-                              </text>
-                            </box>
-                            <Show when={variantOf(row.model)}>
-                              <text fg={theme().text.muted}>{variantOf(row.model)}</text>
-                            </Show>
-                          </Show>
-                          <box flexGrow={1} flexDirection="row">
-                            <text fg={theme().text.muted} wrapMode="none">
-                              {shortTitle(row.title, group.model ? 26 : 11) ?? `#${index() + 1}`}
-                            </text>
-                          </box>
-                        </box>
-                      )}
-                    </For>
-                    <Show when={group.rows.length > 8}>
-                      <box paddingLeft={2}>
-                        <text fg={theme().text.muted}>{`… ${group.rows.length - 8} more`}</text>
+                          {marker(group.running > 0)}
+                        </text>
+                        <text fg={theme().text.base}>{titleRole(group.role)}</text>
+                        <Show when={group.rows.length > 1}>
+                          <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
+                        </Show>
                       </box>
+                      <box flexDirection="row" gap={1}>
+                        <text fg={theme().text.muted} wrapMode="none">
+                          {group.model
+                            ? compactModelName(modelName(group.model) ?? "-", 16)
+                            : "mixed"}
+                        </text>
+                        <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
+                      </box>
+                    </box>
+                    <Show when={isOpen(group.id)}>
+                      <For each={shownRows}>
+                        {(row, index) => (
+                          <box
+                            paddingLeft={2}
+                            flexDirection="row"
+                            gap={1}
+                            onMouseUp={() => props.view.open(row.id)}
+                            onMouseDown={() => props.view.select(row.id)}
+                          >
+                            <text
+                              fg={
+                                row.status === "running"
+                                  ? theme().text.feedback.info.base
+                                  : theme().text.muted
+                              }
+                            >
+                              {marker(row.status === "running")}
+                            </text>
+                            <Show when={!group.model}>
+                              <box width={13} flexShrink={0}>
+                                <text fg={theme().text.base} wrapMode="none">
+                                  {compactModelName(modelName(row.model) ?? "-", 13)}
+                                </text>
+                              </box>
+                              <Show when={variantOf(row.model)}>
+                                <text fg={theme().text.muted}>{variantOf(row.model)}</text>
+                              </Show>
+                            </Show>
+                            <box flexGrow={1} flexDirection="row" gap={1}>
+                              <text fg={theme().text.muted} wrapMode="none">
+                                {labels[index()]?.text ?? `#${index() + 1}`}
+                              </text>
+                              <Show when={labels[index()]?.copy}>
+                                {(copy: () => number) => (
+                                  <text fg={theme().text.muted}>{`#${copy()}`}</text>
+                                )}
+                              </Show>
+                            </box>
+                          </box>
+                        )}
+                      </For>
+                      <Show when={group.rows.length > 8}>
+                        <box paddingLeft={2}>
+                          <text fg={theme().text.muted}>{`… ${group.rows.length - 8} more`}</text>
+                        </box>
+                      </Show>
                     </Show>
-                  </Show>
-                </box>
-              )}
+                  </box>
+                )
+              }}
             </For>
           </Show>
         </Show>

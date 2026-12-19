@@ -280,6 +280,32 @@ export function displayNames(
   )
 }
 
+/** One row's label, numbered when the same label appears several times. */
+export interface RowLabel {
+  readonly text: string
+  /** 1-based copy number, only for a repeated label. */
+  readonly copy?: number
+}
+
+/**
+ * Labels of one group's rows. Several sessions can carry the same task title
+ * (attempts, repairs, candidates), so a repeated label gets its copy number
+ * instead of looking like a duplicate row.
+ */
+export function rowLabels(rows: readonly { readonly title?: string }[], max: number): RowLabel[] {
+  const bases = rows.map((row, index) => shortTitle(row.title, max) ?? `#${index + 1}`)
+  const counts = new Map<string, number>()
+  for (const base of bases) counts.set(base, (counts.get(base) ?? 0) + 1)
+
+  const seen = new Map<string, number>()
+  return bases.map((base) => {
+    if ((counts.get(base) ?? 0) <= 1) return { text: base }
+    const copy = (seen.get(base) ?? 0) + 1
+    seen.set(base, copy)
+    return { text: base, copy }
+  })
+}
+
 /** A task title without its role prefix, short enough for the row's right side. */
 export function shortTitle(title: string | undefined, max = 12): string | undefined {
   const flat = title
