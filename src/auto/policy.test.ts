@@ -14,6 +14,10 @@ describe("auto policy", () => {
       toolOutputTokens: 4000,
       trace: true,
       traceDays: 7,
+      budgetMode: "auto",
+      budgetTurn: 2,
+      budgetDay: 10,
+      spentToday: 0,
     })
   })
 
@@ -29,6 +33,10 @@ describe("auto policy", () => {
       toolOutputTokens: 8000,
       trace: false,
       traceDays: 30,
+      budgetMode: "day",
+      budgetTurn: 5,
+      budgetDay: 20,
+      spentToday: 3,
     })
 
     expect(next).toEqual({
@@ -42,6 +50,10 @@ describe("auto policy", () => {
       toolOutputTokens: 8000,
       trace: false,
       traceDays: 30,
+      budgetMode: "day",
+      budgetTurn: 5,
+      budgetDay: 20,
+      spentToday: 3,
     })
 
     expect(
@@ -68,6 +80,10 @@ describe("auto policy", () => {
       toolOutputTokens: 4000,
       trace: true,
       traceDays: 7,
+      budgetMode: "auto",
+      budgetTurn: 2,
+      budgetDay: 10,
+      spentToday: 0,
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })

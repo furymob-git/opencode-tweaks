@@ -50,6 +50,52 @@ describe("auto tools", () => {
     })
   })
 
+  it("refuses a task the budget cannot afford", async () => {
+    const tool = delegateTool(
+      {
+        session: {
+          ...context.session,
+          create: async () => {
+            throw new Error("must not spawn")
+          },
+        },
+      },
+      {
+        agentFor: (role) => `auto-${role}`,
+        modelFor: () => undefined,
+        budget: async () => ({
+          cap: 0.1,
+          remainingToday: 0.1,
+          quotaFactor: 1,
+          reason: "daily budget exhausted",
+        }),
+        estimateFor: () => 1,
+      },
+    )
+
+    const result = await tool.execute({ role: "worker", brief: "do it" }, { sessionID: "caller" })
+    expect(JSON.parse(String((result.content[0] as { text: string }).text))).toMatchObject({
+      status: "rejected",
+      error: "daily budget exhausted",
+      cap: 0.1,
+      estimate: 1,
+    })
+  })
+
+  it("runs a task the budget allows", async () => {
+    const tool = delegateTool(context, {
+      agentFor: (role) => `auto-${role}`,
+      modelFor: () => undefined,
+      budget: async () => ({ cap: 5, remainingToday: 5, quotaFactor: 1 }),
+      estimateFor: () => 1,
+    })
+
+    const result = await tool.execute({ role: "worker", brief: "do it" }, { sessionID: "caller" })
+    expect(JSON.parse(String((result.content[0] as { text: string }).text))).toMatchObject({
+      status: "done",
+    })
+  })
+
   it("adds the tool when Auto is enabled and removes it when disabled", async () => {
     const calls: string[] = []
     const tool: AutoTool = {
