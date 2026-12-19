@@ -198,8 +198,13 @@ export function TeamPanel(props: {
             <For each={groups()}>
               {(group) => (
                 <box flexDirection="column">
-                  <box flexDirection="row" gap={1} onMouseUp={() => toggleGroup(group.id)}>
-                    <box flexDirection="row" gap={1} flexGrow={1}>
+                  <box
+                    flexDirection="row"
+                    gap={1}
+                    justifyContent="space-between"
+                    onMouseUp={() => toggleGroup(group.id)}
+                  >
+                    <box flexDirection="row" gap={1}>
                       <text
                         fg={
                           group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
@@ -211,13 +216,15 @@ export function TeamPanel(props: {
                       <Show when={group.rows.length > 1}>
                         <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
                       </Show>
+                    </box>
+                    <box flexDirection="row" gap={1}>
                       <text fg={theme().text.muted} wrapMode="none">
                         {group.model
                           ? compactModelName(modelName(group.model) ?? "-", 16)
                           : "mixed"}
                       </text>
+                      <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
                     </box>
-                    <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
                   </box>
                   <Show when={isOpen(group.id)}>
                     <For each={group.rows.slice(0, 8)}>
