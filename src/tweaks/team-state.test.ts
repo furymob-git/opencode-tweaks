@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  isAutoActive,
   peekLines,
   roleOf,
   shortModel,
   teamCounts,
   teamFamily,
+  teamRoster,
   teamRows,
   teamSummary,
   toTeamSession,
@@ -91,6 +93,33 @@ describe("team labels", () => {
       "a-very-lo…",
     )
     expect(shortModel(undefined)).toBe("-")
+  })
+})
+
+describe("team roster", () => {
+  it("lists the Auto roles in team order with their models", () => {
+    const roster = teamRoster([
+      { id: "auto-worker", model: { providerID: "p", id: "big" } },
+      { id: "auto", model: { providerID: "p", id: "conductor" } },
+      { id: "auto-scout" },
+      { id: "build" },
+    ])
+
+    expect(roster.map((role) => [role.id, role.role])).toEqual([
+      ["auto-scout", "scout"],
+      ["auto-worker", "worker"],
+    ])
+    expect(roster[1]?.model).toEqual({ providerID: "p", id: "big" })
+  })
+
+  it("knows whether the composer sits on Auto before a message", () => {
+    const agents = [{ id: "auto", model: { providerID: "p", id: "m" } }]
+    const live = { providerID: "p", modelID: "m" }
+
+    expect(isAutoActive({ live, agents })).toBe(true)
+    expect(isAutoActive({ live: { providerID: "p", modelID: "x" }, agents })).toBe(false)
+    expect(isAutoActive({ agents })).toBe(false)
+    expect(isAutoActive({ sessionAgent: "auto" })).toBe(true)
   })
 })
 
