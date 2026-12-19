@@ -72,6 +72,22 @@ describe("model note", () => {
     expect(found?.variant?.plainText).toBe("max")
   })
 
+  it("accepts a truncated model name", () => {
+    const root = new FakeBox().add(
+      new FakeText("Auto"),
+      new FakeBox().add(new FakeText("DeepSeek V4.1 F…"), new FakeText("OpenCode Go")),
+    )
+
+    const found = findModelTargets(root, {
+      agent: "Auto",
+      model: "DeepSeek V4.1 Flash 1214 Free",
+      provider: "OpenCode Go",
+    })
+
+    expect(found?.model.plainText).toBe("DeepSeek V4.1 F…")
+    expect(found?.provider?.plainText).toBe("OpenCode Go")
+  })
+
   it("ignores transcript lines and model pickers", () => {
     const transcript = new FakeBox().add(
       new FakeText("Auto · DeepSeek V4.1 Flash · 12s · 45 tok/s"),
