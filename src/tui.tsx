@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
 import { startAuto } from "./tweaks/auto-sync"
+import { openAutoTraceDialog } from "./tweaks/auto-trace-dialog"
 import { openTweaksMenu } from "./tweaks/menu"
 import { ModelPanel } from "./tweaks/model-panel"
 import { portableSetting, portableTweak } from "./tweaks/portable"
@@ -189,7 +190,18 @@ export default Plugin.define({
           palette: true,
           slash: { name: "auto", arguments: true },
           enabled: () => store.read(autoTweak, autoSetting("enabled")).value === true,
-          run: () => {
+          run: (input) => {
+            if (input?.trim() === "trace") {
+              void openAutoTraceDialog(context).catch((error) => {
+                context.ui.toast.show({
+                  variant: "error",
+                  title: "Auto",
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              })
+              return
+            }
+
             const route = context.ui.router.current()
             if (route.type !== "session") {
               context.ui.toast.show({

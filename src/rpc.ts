@@ -133,6 +133,8 @@ export const Auto = Rpc.define({
           worktrees: { type: "string", enum: ["auto", "always", "off"] },
           pruning: { type: "boolean" },
           toolOutputTokens: { type: "number" },
+          trace: { type: "boolean" },
+          traceDays: { type: "number" },
         },
         additionalProperties: false,
       } as const,
@@ -142,6 +144,24 @@ export const Auto = Rpc.define({
           ok: { type: "boolean" },
         },
         required: ["ok"],
+        additionalProperties: false,
+      } as const,
+    },
+    trace: {
+      input: {
+        type: "object",
+        properties: {
+          turn: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          turn: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["turn", "content"],
         additionalProperties: false,
       } as const,
     },
