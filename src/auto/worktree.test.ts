@@ -1,8 +1,13 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+  checkoutRoot,
   cleanupWorktree,
+  linkNodeModules,
   prepareWorktree,
+  unlinkNodeModules,
   type WorktreeContext,
   worktreeID,
   worktreePath,
@@ -57,7 +62,7 @@ describe("worktree lifecycle", () => {
     })
 
     expect(test.created).toEqual([{ projectID: "proj", directory: "C:\\repo-auto-w", name: "w" }])
-    expect(ref.directory).toBe("C:\\repo-auto-w")
+    expect(ref).toEqual({ directory: "C:\\repo-auto-w", checkout: "C:\\repo-auto-w" })
   })
 
   it("keeps a worktree when asked", async () => {
@@ -95,5 +100,68 @@ describe("worktree lifecycle", () => {
         keep: false,
       }),
     ).toBe("failed")
+  })
+})
+
+describe("checkout and shared dependencies", () => {
+  function temp(): string {
+    return mkdtempSync(join(tmpdir(), "auto-worktree-"))
+  }
+
+  it("finds the checkout nested inside the created directory", () => {
+    const root = temp()
+    const outer = join(root, "outer")
+    const inner = join(outer, "inner")
+    mkdirSync(inner, { recursive: true })
+    writeFileSync(join(inner, ".git"), "gitdir: elsewhere")
+
+    expect(checkoutRoot(outer)).toBe(inner)
+    expect(checkoutRoot(inner)).toBe(inner)
+    expect(checkoutRoot(join(root, "missing"))).toBe(join(root, "missing"))
+
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("links node_modules and unlinks only the link", () => {
+    const root = temp()
+    const source = join(root, "repo")
+    const checkout = join(root, "worktree")
+    mkdirSync(join(source, "node_modules", "pkg"), { recursive: true })
+    writeFileSync(join(source, "node_modules", "pkg", "index.js"), "x")
+    mkdirSync(checkout, { recursive: true })
+
+    expect(linkNodeModules(checkout, source)).toBe("linked")
+    expect(existsSync(join(checkout, "node_modules", "pkg", "index.js"))).toBe(true)
+    expect(linkNodeModules(checkout, source)).toBe("skipped")
+
+    expect(unlinkNodeModules(checkout)).toBe(true)
+    expect(existsSync(join(checkout, "node_modules"))).toBe(false)
+    expect(existsSync(join(source, "node_modules", "pkg", "index.js"))).toBe(true)
+    expect(unlinkNodeModules(checkout)).toBe(false)
+
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("never removes a real node_modules directory", () => {
+    const root = temp()
+    const checkout = join(root, "worktree")
+    mkdirSync(join(checkout, "node_modules", "real"), { recursive: true })
+
+    expect(unlinkNodeModules(checkout)).toBe(false)
+    expect(existsSync(join(checkout, "node_modules", "real"))).toBe(true)
+
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("skips when the main checkout has no dependencies", () => {
+    const root = temp()
+    const source = join(root, "repo")
+    const checkout = join(root, "worktree")
+    mkdirSync(source, { recursive: true })
+    mkdirSync(checkout, { recursive: true })
+
+    expect(linkNodeModules(checkout, source)).toBe("skipped")
+
+    rmSync(root, { recursive: true, force: true })
   })
 })
