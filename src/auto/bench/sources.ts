@@ -334,6 +334,89 @@ export function parseTracker(id: string, data: unknown): BenchScore[] {
   return dedupe(scores)
 }
 
+const ULTRABENCH_SKILLS: Readonly<Record<string, readonly SkillShare[]>> = {
+  aime: [{ skill: "math", weight: 1 }],
+  arc_agi_2: [{ skill: "reasoning", weight: 1 }],
+  arena_elo: [{ skill: "preference", weight: 1 }],
+  gpqa_diamond: [
+    { skill: "knowledge", weight: 1 },
+    { skill: "reasoning", weight: 0.8 },
+  ],
+  hle: [
+    { skill: "reasoning", weight: 1 },
+    { skill: "knowledge", weight: 0.8 },
+  ],
+  livebench: [
+    { skill: "reasoning", weight: 0.6 },
+    { skill: "instruction", weight: 0.4 },
+    { skill: "coding", weight: 0.3 },
+  ],
+  mmlu_pro: [{ skill: "knowledge", weight: 1 }],
+  swe_bench_verified: [
+    { skill: "coding", weight: 1 },
+    { skill: "agentic", weight: 0.6 },
+  ],
+  tau_bench: [
+    { skill: "agentic", weight: 1 },
+    { skill: "tools", weight: 0.6 },
+  ],
+  terminal_bench: [
+    { skill: "agentic", weight: 1 },
+    { skill: "coding", weight: 0.6 },
+  ],
+}
+
+/**
+ * ULTRABENCH's single leaderboard payload: 400+ models with up to ten
+ * canonical benchmarks, each carrying a raw value, a trust grade and the
+ * conditions of the run. The trust grade becomes the source kind and the
+ * weight, so a vendor-reported number counts less than a measured one.
+ */
+export function parseUltraBench(data: unknown): BenchScore[] {
+  const root = record(data)
+  const container = record(root?.data) ?? root
+  const scores: BenchScore[] = []
+
+  for (const item of array(container?.models)) {
+    const row = record(item)
+    if (!row) continue
+
+    const system = text(row.display_name) ?? text(row.id)
+    if (!system) continue
+
+    for (const [key, value] of Object.entries(record(row.scores) ?? {})) {
+      const entry = record(value)
+      const raw = number(entry?.raw)
+      const mapping = ULTRABENCH_SKILLS[key]
+      if (raw === undefined || !mapping) continue
+
+      const trust = number(entry?.trust) ?? 1
+      const weight = Math.min(1, 0.3 + trust / 4)
+      const date = text(entry?.measured_date)?.slice(0, 10)
+      const config = text(entry?.config)
+
+      for (const share of mapping) {
+        scores.push(
+          score({
+            system,
+            benchmark: `ultrabench/${key}`,
+            skill: share.skill,
+            value: raw,
+            scale: key === "arena_elo" ? "elo" : "percent",
+            source: "ultrabench",
+            kind: trust >= 3 ? "official" : trust >= 2 ? "independent" : "self-reported",
+            weight: share.weight * weight,
+            ...(date ? { date } : {}),
+            ...(config ? { conditions: { config } } : {}),
+          }),
+        )
+      }
+    }
+  }
+
+  return dedupe(scores)
+}
+
 const LIVEBENCH_SKILLS: Readonly<Record<string, Skill>> = {
   AMPS_Hard: "math",
   code_completion: "coding",

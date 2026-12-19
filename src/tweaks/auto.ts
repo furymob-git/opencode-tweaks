@@ -151,6 +151,12 @@ export const autoTweak = defineTweak({
           detail: "Contamination-free task suite",
           control: { kind: "toggle" as const, default: true },
         },
+        {
+          id: "ultrabench",
+          label: "ULTRABENCH",
+          detail: "400+ models, ten canonical benchmarks with trust grades",
+          control: { kind: "toggle" as const, default: true },
+        },
       ],
     },
     {

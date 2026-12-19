@@ -16,6 +16,7 @@ const SOURCE_WEIGHT: Readonly<Record<BenchSourceId, number>> = {
   aider: 0.8,
   tracker: 0.9,
   livebench: 0.8,
+  ultrabench: 0.9,
   calibration: 1.2,
 }
 

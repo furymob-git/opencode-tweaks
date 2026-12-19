@@ -27,6 +27,7 @@ export type BenchSourceId =
   | "aider"
   | "tracker"
   | "livebench"
+  | "ultrabench"
   | "calibration"
 
 /**
