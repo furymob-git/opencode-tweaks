@@ -154,11 +154,12 @@ export function teamRows(nodes: readonly TeamNode[]): TeamNode[] {
 }
 
 /**
- * Frames of the running marker: a filled dot then a half circle turning
- * clockwise. Every glyph is a plain geometric shape, so it renders in any
- * terminal font; the inactive marker stays `○`.
+ * Frames of the running marker: a half circle turning clockwise. No filled
+ * dot in the loop, so the rotation stays continuous. Every glyph is a plain
+ * geometric shape, so it renders in any terminal font; the inactive marker
+ * stays `○`.
  */
-export const SPINNER = ["●", "◐", "◓", "◑", "◒"] as const
+export const SPINNER = ["◐", "◓", "◑", "◒"] as const
 
 /** One spinner frame, wrapping in both directions. */
 export function spinnerFrame(tick: number): string {
