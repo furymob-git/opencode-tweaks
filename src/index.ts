@@ -3,6 +3,7 @@ import { budgetDecision, estimateTaskCost } from "./auto/budget"
 import { calibrate } from "./auto/calibration-service"
 import { worktreeCommitter } from "./auto/commit"
 import { buildLadder } from "./auto/escalation"
+import { evaluate } from "./auto/evaluate-service"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
@@ -95,6 +96,8 @@ export default Plugin.define({
         },
         maxEscalations: 2,
         candidatesFor: (role) => bestOfNCount(autoPolicy.bestOfN, autoPolicy.profile, role),
+        reviewFor: (role) => role === "worker" && autoPolicy.repairs > 0,
+        repairs: autoPolicy.repairs,
         trace: (span) => autoTrace.span(span),
         budget: async () =>
           budgetDecision(
@@ -169,6 +172,33 @@ export default Plugin.define({
           durationMs: Date.now() - started,
           attributes: { "auto.models": report.entries.length, "auto.calls": report.calls },
           output: JSON.stringify(report.entries),
+        })
+        return report
+      },
+      evaluate: async (input) => {
+        const { cases, timeoutMs, agent } = input as {
+          cases?: number
+          timeoutMs?: number
+          agent?: string
+        }
+        const started = Date.now()
+        const report = await evaluate(context, { cases, timeoutMs, agent })
+        autoTrace.span({
+          turn: "auto",
+          id: `evaluate-${started}`,
+          name: "auto.evaluate",
+          kind: "model",
+          status: report.passed === report.total ? "ok" : "error",
+          durationMs: Date.now() - started,
+          attributes: {
+            "auto.model": report.model,
+            "auto.passed": report.passed,
+            "auto.total": report.total,
+            "auto.cost": report.cost,
+          },
+          output: JSON.stringify(
+            report.results.map((result) => ({ id: result.id, passed: result.passed })),
+          ),
         })
         return report
       },

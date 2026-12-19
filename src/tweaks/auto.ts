@@ -67,6 +67,18 @@ export const autoTweak = defineTweak({
       default: "auto",
     },
     {
+      id: "repairs",
+      title: "Repairs",
+      description:
+        "Review-and-fix rounds after a worker finishes, before escalating to a stronger model. 0 disables the review.",
+      category: "General",
+      kind: "number",
+      default: 3,
+      min: 0,
+      max: 5,
+      step: 1,
+    },
+    {
       id: "worktrees",
       title: "Worktree isolation",
       description:

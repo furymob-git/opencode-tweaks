@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
+import { openAutoCalibrateDialog } from "./tweaks/auto-calibrate-dialog"
 import { startAuto } from "./tweaks/auto-sync"
 import { openAutoTraceDialog } from "./tweaks/auto-trace-dialog"
 import { openTweaksMenu } from "./tweaks/menu"
@@ -193,6 +194,17 @@ export default Plugin.define({
           run: (input) => {
             if (input?.trim() === "trace") {
               void openAutoTraceDialog(context).catch((error) => {
+                context.ui.toast.show({
+                  variant: "error",
+                  title: "Auto",
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              })
+              return
+            }
+
+            if (input?.trim() === "calibrate") {
+              void openAutoCalibrateDialog(context).catch((error) => {
                 context.ui.toast.show({
                   variant: "error",
                   title: "Auto",

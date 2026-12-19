@@ -130,6 +130,7 @@ export const Auto = Rpc.define({
           planFirst: { type: "string", enum: ["auto", "always", "never"] },
           maxParallel: { type: "string", enum: ["auto", "1", "2", "3", "4", "5", "6"] },
           bestOfN: { type: "string", enum: ["auto", "off", "2", "3"] },
+          repairs: { type: "number" },
           subagentHistory: { type: "string", enum: ["keep", "archive"] },
           worktrees: { type: "string", enum: ["auto", "always", "off"] },
           pruning: { type: "boolean" },
@@ -203,6 +204,57 @@ export const Auto = Rpc.define({
           calls: { type: "number" },
         },
         required: ["entries", "skipped", "calls"],
+        additionalProperties: false,
+      } as const,
+    },
+    evaluate: {
+      input: {
+        type: "object",
+        properties: {
+          cases: { type: "number" },
+          timeoutMs: { type: "number" },
+          agent: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          model: { type: "string" },
+          passed: { type: "number" },
+          total: { type: "number" },
+          cost: { type: "number" },
+          results: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                passed: { type: "boolean" },
+                durationMs: { type: "number" },
+                error: { type: "string" },
+                directory: { type: "string" },
+                checks: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      command: { type: "string" },
+                      ok: { type: "boolean" },
+                      code: { type: "number" },
+                      output: { type: "string" },
+                    },
+                    required: ["command", "ok", "code", "output"],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ["id", "passed", "durationMs", "checks"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["model", "passed", "total", "cost", "results"],
         additionalProperties: false,
       } as const,
     },

@@ -14,6 +14,8 @@ export interface AutoPolicy {
   readonly planFirst: PlanFirst
   readonly maxParallel: ParallelSetting
   readonly bestOfN: BestOfNSetting
+  /** Review-and-fix rounds before a worker's result is escalated. */
+  readonly repairs: number
   readonly subagentHistory: SubagentHistory
   readonly worktrees: WorktreeSetting
   readonly pruning: boolean
@@ -38,6 +40,7 @@ export function defaultPolicy(): AutoPolicy {
     planFirst: "auto",
     maxParallel: "auto",
     bestOfN: "auto",
+    repairs: 3,
     subagentHistory: "archive",
     worktrees: "auto",
     pruning: true,
@@ -89,6 +92,11 @@ function bestOfNValue(value: unknown, fallback: BestOfNSetting): BestOfNSetting 
   return number === 2 || number === 3 ? number : fallback
 }
 
+function repairsValue(value: unknown, fallback: number): number {
+  const number = typeof value === "number" ? value : Number(value)
+  return Number.isInteger(number) && number >= 0 && number <= 5 ? number : fallback
+}
+
 function worktreeValue(value: unknown, fallback: WorktreeSetting): WorktreeSetting {
   return value === "auto" || value === "always" || value === "off" ? value : fallback
 }
@@ -104,6 +112,7 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     planFirst: planFirstValue(value.planFirst, current.planFirst),
     maxParallel: parallelValue(value.maxParallel, current.maxParallel),
     bestOfN: bestOfNValue(value.bestOfN, current.bestOfN),
+    repairs: repairsValue(value.repairs, current.repairs),
     subagentHistory: historyValue(value.subagentHistory, current.subagentHistory),
     worktrees: worktreeValue(value.worktrees, current.worktrees),
     pruning: booleanValue(value.pruning, current.pruning),
