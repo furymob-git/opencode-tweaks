@@ -61,7 +61,7 @@ export function delegateTool(
   return {
     name: "auto_delegate",
     description:
-      "Run one role of the Auto team (scout, planner, worker, reviewer, integrator) in an isolated child session and return its JSON report. Give a precise brief with owned files, acceptance criteria and verification commands. Only the Auto conductor may call it.",
+      "Run one role of the Auto team (scout, planner, worker, reviewer, integrator) in an isolated child session and return its JSON report. Give a precise brief with owned files, acceptance criteria and verification commands. For a worker, `files` is enforced: editing is limited to those paths. `limits.deny` blocks tool actions and `limits.commands` allows only those shell prefixes (verification commands are always allowed). Only the Auto conductor may call it.",
     input: DELEGATE_INPUT,
     execute: async (raw, toolContext) => {
       const input: DelegateInput | undefined = parseDelegateInput(raw)
