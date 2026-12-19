@@ -1,27 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { findModelLine, modelLinePrefixes, startModelNote } from "./model-note"
+import { findModelTargets, modelNames, startModelNote } from "./model-note"
 
 const ITALIC = 4
 
-class Span {
-  children: (string | Span)[] = []
-  attributes: number
-  constructor(text: string, attributes = 0) {
-    this.children.push(text)
-    this.attributes = attributes
-  }
-  add(text: string) {
-    this.children.push(text)
-    return this.children.length - 1
-  }
-}
-
-class Line {
-  readonly children: Span[]
+class FakeText {
   readonly plainText: string
-  constructor(parts: Array<[string, number?]>) {
-    this.children = parts.map(([text, attributes]) => new Span(text, attributes ?? 0))
-    this.plainText = parts.map(([text]) => text).join("")
+  attributes: number
+  parent?: FakeBox
+  readonly children: string[]
+
+  constructor(text: string, attributes = 0) {
+    this.plainText = text
+    this.attributes = attributes
+    this.children = [text]
   }
   getTextChildren() {
     return this.children
@@ -32,8 +23,33 @@ class Line {
   remove() {}
 }
 
-function rootOf(...lines: Line[]) {
-  return { getChildren: () => lines }
+class FakeBox {
+  readonly children: unknown[] = []
+  parent?: FakeBox
+
+  add(...children: unknown[]): this {
+    for (const child of children) {
+      if (child instanceof FakeBox || child instanceof FakeText) child.parent = this
+      this.children.push(child)
+    }
+    return this
+  }
+  getChildren() {
+    return this.children
+  }
+}
+
+function composer() {
+  const root = new FakeBox()
+  const model = new FakeBox().add(
+    new FakeText("·"),
+    new FakeText("DeepSeek V4.1 Flash"),
+    new FakeText("OpenCode Go"),
+    new FakeText("·"),
+    new FakeText("max"),
+  )
+  root.add(new FakeText("Auto"), model)
+  return { root, model }
 }
 
 describe("model note", () => {
@@ -41,79 +57,104 @@ describe("model note", () => {
     vi.useRealTimers()
   })
 
-  it("finds the composer line and skips message footers", () => {
-    const footer = new Line([["Auto", 2], [" · SubQ Savant · 12s · 45 tok/s"]])
-    const composer = new Line([
-      ["Auto", 2],
-      [" · "],
-      ["SubQ Savant", 0],
-      [" OpenCode Go"],
-      [" · "],
-      ["max", 0],
-    ])
+  it("finds the model, provider and variant texts next to the agent label", () => {
+    const { root } = composer()
 
-    const found = findModelLine(rootOf(footer, composer), ["Auto · SubQ Savant"])
+    const found = findModelTargets(root, {
+      agent: "auto",
+      model: "DeepSeek V4.1 Flash",
+      provider: "OpenCode Go",
+      variant: "max",
+    })
 
-    expect(found?.text).toBe(composer)
-    // Everything after the agent name is marked, separators included.
-    expect(found?.body).toHaveLength(5)
+    expect(found?.model.plainText).toBe("DeepSeek V4.1 Flash")
+    expect(found?.provider?.plainText).toBe("OpenCode Go")
+    expect(found?.variant?.plainText).toBe("max")
   })
 
-  it("finds nothing without a prefix or a matching line", () => {
-    const composer = new Line([["Auto", 2], [" · SubQ"]])
+  it("ignores transcript lines and model pickers", () => {
+    const transcript = new FakeBox().add(
+      new FakeText("Auto · DeepSeek V4.1 Flash · 12s · 45 tok/s"),
+    )
+    expect(
+      findModelTargets(transcript, { agent: "Auto", model: "DeepSeek V4.1 Flash" }),
+    ).toBeUndefined()
 
-    expect(findModelLine(rootOf(composer), [])).toBeUndefined()
-    expect(findModelLine(rootOf(composer), ["Build · "])).toBeUndefined()
+    const picker = new FakeBox().add(
+      new FakeBox().add(new FakeText("DeepSeek V4.1 Flash"), new FakeText("OpenCode Go")),
+    )
+    expect(
+      findModelTargets(picker, { agent: "Auto", model: "DeepSeek V4.1 Flash" }),
+    ).toBeUndefined()
   })
 
-  it("marks only the routed conductor model of the active session", () => {
-    const model = { providerID: "p", id: "m" }
+  it("names only the routed conductor model of the active session", () => {
+    const model = { providerID: "p", id: "m", variant: "max" }
     const base = {
       route: () => ({ type: "session", sessionID: "s1" }),
       session: () => ({ agent: "auto", model }),
       agents: () => [{ id: "auto", name: "Auto", model }],
-      models: () => [{ providerID: "p", modelID: "m", name: "Big Model" }],
+      models: () => [{ providerID: "p", id: "m", name: "Big Model" }],
+      providers: () => [{ id: "p", name: "Provider" }],
     }
 
-    expect(modelLinePrefixes(base)).toEqual(["Auto · Big Model", "Auto · "])
+    expect(modelNames(base)).toEqual({
+      agent: "Auto",
+      model: "Big Model",
+      provider: "Provider",
+      variant: "max",
+    })
     expect(
-      modelLinePrefixes({
+      modelNames({
         ...base,
         session: () => ({ agent: "auto", model: { providerID: "p", id: "other" } }),
       }),
-    ).toEqual([])
-    expect(modelLinePrefixes({ ...base, session: () => ({ agent: "build", model }) })).toEqual([])
-    expect(modelLinePrefixes({ ...base, route: () => ({ type: "home" }) })).toEqual([])
+    ).toBeUndefined()
+    expect(modelNames({ ...base, session: () => ({ agent: "build", model }) })).toBeUndefined()
+    expect(modelNames({ ...base, route: () => ({ type: "home" }) })).toBeUndefined()
   })
 
   it("sets the italic bit and restores the exact attributes", () => {
-    const line = new Line([["Auto", 2], [" · Model"], [" Provider"]])
-    const note = startModelNote({ renderer: { root: rootOf(line) } }, { italic: ITALIC })
+    const { root, model } = composer()
+    const note = startModelNote({ renderer: { root } }, { italic: ITALIC })
 
-    note.show(["Auto · Model"])
-    expect(line.children.map((span) => span.attributes)).toEqual([2, ITALIC, ITALIC])
+    note.show({
+      agent: "Auto",
+      model: "DeepSeek V4.1 Flash",
+      provider: "OpenCode Go",
+      variant: "max",
+    })
+    expect(model.children.map((child) => (child as FakeText).attributes)).toEqual([
+      0,
+      ITALIC,
+      ITALIC,
+      0,
+      ITALIC,
+    ])
 
-    note.show([])
-    expect(line.children.map((span) => span.attributes)).toEqual([2, 0, 0])
+    note.show(undefined)
+    expect(model.children.map((child) => (child as FakeText).attributes)).toEqual([0, 0, 0, 0, 0])
     note.dispose()
   })
 
-  it("follows a rebuilt line and restores the old spans", () => {
+  it("follows a rebuilt line and restores the old nodes", () => {
     vi.useFakeTimers()
-    const first = new Line([["Auto", 2], [" · Model"]])
-    const root = { getChildren: () => [first] }
+    const { root, model } = composer()
     const note = startModelNote({ renderer: { root } }, { italic: ITALIC })
+    note.show({ agent: "Auto", model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" })
 
-    note.show(["Auto · Model"])
-    const oldSpan = first.children[1] as Span
-    expect(oldSpan.attributes).toBe(ITALIC)
+    const old = model.children[1] as FakeText
+    expect(old.attributes).toBe(ITALIC)
 
-    const rebuilt = new Line([["Auto", 2], [" · Model"]])
-    root.getChildren = () => [rebuilt]
+    const rebuilt = new FakeBox().add(
+      new FakeText("DeepSeek V4.1 Flash"),
+      new FakeText("OpenCode Go"),
+    )
+    root.children.splice(1, 1, rebuilt)
     vi.advanceTimersByTime(500)
 
-    expect(oldSpan.attributes).toBe(0)
-    expect(rebuilt.children[1]?.attributes).toBe(ITALIC)
+    expect(old.attributes).toBe(0)
+    expect((rebuilt.children[0] as FakeText).attributes).toBe(ITALIC)
     note.dispose()
   })
 })
