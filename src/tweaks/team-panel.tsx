@@ -66,9 +66,6 @@ export function TeamPanel(props: {
   const [collapsed, setCollapsed] = createSignal(false)
   const [now, setNow] = createSignal(Date.now())
 
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
-
   const nodes = createMemo(() => family(props.context, props.input.sessionID))
   const rows = createMemo(() => teamRows(nodes()))
   const header = createMemo(() => teamSummary(nodes(), now()))
@@ -79,10 +76,16 @@ export function TeamPanel(props: {
   const [spin, setSpin] = createSignal(0)
   const anyRunning = createMemo(() => rows().some((row) => row.status === "running"))
 
-  // The spinner only ticks while something runs; the elapsed clock stays at 1s.
+  // Both clocks tick only while something runs: an idle team must not look
+  // like it is still working.
   createEffect(() => {
     if (!anyRunning()) return
     const timer = setInterval(() => setSpin((value) => value + 1), 140)
+    onCleanup(() => clearInterval(timer))
+  })
+  createEffect(() => {
+    if (!anyRunning()) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     onCleanup(() => clearInterval(timer))
   })
 
@@ -124,7 +127,7 @@ export function TeamPanel(props: {
           <text attributes={TextAttributes.BOLD} fg={theme().text.base}>
             {collapsed() ? "▶" : "▼"} Agents
           </text>
-          <Show when={rows().length > 0}>
+          <Show when={anyRunning()}>
             <text fg={theme().text.muted} wrapMode="none">
               {`· ${header().elapsed}`}
             </text>
