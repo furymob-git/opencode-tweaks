@@ -163,9 +163,23 @@ describe("auto agent registration", () => {
     expect(transforms).toHaveLength(2)
     expect(editor.get("auto-worker")?.hidden).toBe(false)
     expect(registration.team().get("auto-worker")?.id).toBe("free-big")
+    expect(editor.get("auto")?.model).toEqual({ providerID: "free-provider", id: "free-big" })
+
+    // Manual keeps the user's own /model choice for the conductor only.
+    await registration.apply({
+      ...defaultPolicy(),
+      enabled: true,
+      profile: "free",
+      conductorModel: "manual",
+    })
+    expect(editor.get("auto")?.model).toBeUndefined()
+    expect(editor.get("auto-worker")?.model).toEqual({
+      providerID: "free-provider",
+      id: "free-big",
+    })
 
     await registration.apply({ ...defaultPolicy(), enabled: false })
-    expect(transforms).toHaveLength(3)
+    expect(transforms).toHaveLength(4)
     expect(editor.get("auto")).toBeUndefined()
 
     await registration.dispose()
