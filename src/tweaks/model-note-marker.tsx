@@ -26,12 +26,15 @@ export function ModelNoteMarker(props: {
     const context = props.context
     const live = context.ui.model.current()
     const variant = live?.variant
-    const labels =
-      context.data.location.agent.list()?.flatMap((entry) => [entry.id, entry.name]) ?? []
+    const agents = context.data.location.agent.list() ?? []
+    const autoAgent = agents.find((entry) => entry.id === "auto")
+    // Anchoring on Auto's own label is what keeps Build from being marked:
+    // the row shows the agent the composer is on, not the last submitted one.
+    const labels = autoAgent ? [autoAgent.id, autoAgent.name] : []
     const names = modelNames({
       model: () => (live ? { ...live, ...(variant ? { variant } : {}) } : undefined),
       agents: () =>
-        context.data.location.agent.list()?.map((entry) => ({
+        agents.map((entry) => ({
           id: entry.id,
           ...(entry.model ? { model: entry.model } : {}),
         })),

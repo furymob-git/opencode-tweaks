@@ -131,6 +131,38 @@ export function findModelTargets(
   return undefined
 }
 
+/**
+ * The agent the composer is actually on. The host publishes no live agent
+ * selection, so the rendered row is read: the agent label is a text sibling of
+ * the model box, and that box is the only one holding several text nodes
+ * (model, provider, effort). A stale session agent therefore cannot make Build
+ * look like Auto.
+ */
+export function composerAgent(
+  root: { getChildren(): readonly unknown[] },
+  agents: readonly { id: string; name: string }[],
+): string | undefined {
+  if (agents.length === 0) return undefined
+
+  for (const text of hostTexts(root)) {
+    const plain = plainOf(text)?.trim()
+    if (!plain) continue
+
+    const agent = agents.find((entry) => sameLabel(plain, entry.id) || sameLabel(plain, entry.name))
+    if (!agent) continue
+
+    // The label may be the row's direct child or wrapped once.
+    for (const row of [parentOf(text), parentOf(parentOf(text))]) {
+      const modelBox = childrenOf(row).find(
+        (child) => childrenOf(child).filter((entry) => plainOf(entry) !== undefined).length >= 2,
+      )
+      if (modelBox) return agent.id
+    }
+  }
+
+  return undefined
+}
+
 export interface ModelLineContext {
   /** The composer's live model selection. */
   readonly model: () =>

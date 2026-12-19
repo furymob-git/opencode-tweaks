@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { findModelTargets, modelNames, startModelNote } from "./model-note"
+import { composerAgent, findModelTargets, modelNames, startModelNote } from "./model-note"
 
 const ITALIC = 4
 const LABELS = ["auto", "build"]
@@ -103,6 +103,36 @@ describe("model note", () => {
     expect(
       findModelTargets(picker, { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" }, LABELS),
     ).toBeUndefined()
+  })
+
+  it("does not mark the line when the composer is on another agent", () => {
+    const root = new FakeBox().add(
+      new FakeText("Build"),
+      new FakeBox().add(new FakeText("DeepSeek V4.1 Flash"), new FakeText("OpenCode Go")),
+    )
+
+    expect(
+      findModelTargets(root, { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" }, [
+        "auto",
+        "Auto",
+      ]),
+    ).toBeUndefined()
+  })
+
+  it("reads the agent the composer is actually on", () => {
+    const agents = [
+      { id: "auto", name: "Auto" },
+      { id: "build", name: "Build" },
+    ]
+    const { root } = composer()
+    expect(composerAgent(root, agents)).toBe("auto")
+
+    const build = new FakeBox().add(
+      new FakeText("Build"),
+      new FakeBox().add(new FakeText("DeepSeek V4.1 Flash"), new FakeText("OpenCode Go")),
+    )
+    expect(composerAgent(build, agents)).toBe("build")
+    expect(composerAgent(new FakeBox(), agents)).toBeUndefined()
   })
 
   it("names only the routed model of the composer's live selection", () => {

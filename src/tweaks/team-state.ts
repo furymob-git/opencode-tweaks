@@ -215,9 +215,11 @@ export function teamRoster(
 
 /**
  * Whether the composer currently sits on Auto, before any message is sent.
- * The session agent only changes on submit, so the live model selection is
- * compared with the model Auto routed; a session already on Auto counts even
- * if the user overrode its model afterwards.
+ *
+ * A known composer agent decides on its own: Build using the same model Auto
+ * routed is still Build. The live model comparison is only a fallback for when
+ * no agent is known yet, and a session already on Auto counts even if the user
+ * overrode its model afterwards.
  */
 export function isAutoActive(input: {
   readonly sessionAgent?: string
@@ -227,7 +229,7 @@ export function isAutoActive(input: {
     model?: { providerID: string; id: string }
   }[]
 }): boolean {
-  if (input.sessionAgent === "auto") return true
+  if (input.sessionAgent !== undefined) return input.sessionAgent === "auto"
 
   const live = input.live
   const routed = input.agents?.find((agent) => agent.id === "auto")?.model
