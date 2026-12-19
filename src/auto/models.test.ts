@@ -100,6 +100,17 @@ describe("auto model pool", () => {
     ).toBe(false)
   })
 
+  it("infers reasoning from effort variants when the host says nothing", () => {
+    expect(required(toAutoModel(paidFast)).reasoning).toBe(true)
+    expect(required(toAutoModel(freeBig)).reasoning).toBe(false)
+    expect(required(toAutoModel({ ...freeBig, variants: [{ id: "fast" }] })).reasoning).toBe(false)
+    expect(
+      required(
+        toAutoModel({ ...freeBig, capabilities: { ...freeBig.capabilities, reasoning: true } }),
+      ).reasoning,
+    ).toBe(true)
+  })
+
   it("checks hard requirements", () => {
     const vision = required(toAutoModel(paidVision))
     const tools = required(toAutoModel(paidFast))
