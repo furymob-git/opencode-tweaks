@@ -187,6 +187,32 @@ export function resolveTeam(models: readonly AutoModel[], policy: AutoPolicy): A
   return team
 }
 
+function upsert(
+  editor: AutoAgentEditor,
+  definition: AutoAgentDefinition,
+  model: AutoModel | undefined,
+  hidden: boolean,
+): void {
+  editor.update(definition.id, (agent) => {
+    if (!agent) return
+
+    const template = templateFor(editor, definition)
+    if (template) Object.assign(agent, cloneData(template))
+
+    agent.id = definition.id
+    agent.name = definition.title
+    agent.mode = definition.mode
+    agent.hidden = hidden
+    agent.description = definition.description
+    agent.system = definition.system
+    agent.permissions = permissionsFor(definition)
+    agent.steps = definition.steps
+    if (model) {
+      agent.model = { providerID: model.providerID, id: model.id }
+    }
+  })
+}
+
 /** Writes the team into the editor, or removes it when Auto is off. */
 export function applyTeam(editor: AutoAgentEditor, team: AutoTeam, enabled: boolean): void {
   for (const definition of AUTO_AGENTS) {
@@ -194,26 +220,22 @@ export function applyTeam(editor: AutoAgentEditor, team: AutoTeam, enabled: bool
       editor.remove(definition.id)
       continue
     }
+    upsert(editor, definition, team.get(definition.id), definition.hidden)
+  }
+}
 
-    const model = team.get(definition.id)
-    editor.update(definition.id, (agent) => {
-      if (!agent) return
-
-      const template = templateFor(editor, definition)
-      if (template) Object.assign(agent, cloneData(template))
-
-      agent.id = definition.id
-      agent.name = definition.title
-      agent.mode = definition.mode
-      agent.hidden = definition.hidden
-      agent.description = definition.description
-      agent.system = definition.system
-      agent.permissions = permissionsFor(definition)
-      agent.steps = definition.steps
-      if (model) {
-        agent.model = { providerID: model.providerID, id: model.id }
-      }
-    })
+/**
+ * The subagent roles exist in every plugin instance, hidden. A worker session
+ * moved into a worktree is served by that location's instance, which never
+ * receives the TUI settings; without this baseline it would fail with
+ * "Agent not found". The configured team later makes them visible and gives
+ * them a model, and this baseline assigns none so a child keeps the explicit
+ * model its parent routed.
+ */
+export function applyBaseline(editor: AutoAgentEditor): void {
+  for (const definition of AUTO_AGENTS) {
+    if (definition.mode !== "subagent") continue
+    upsert(editor, definition, undefined, true)
   }
 }
 
@@ -230,6 +252,9 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
   let registration: { dispose(): Promise<void> } | undefined
   let team: AutoTeam = new Map()
   let pending: Promise<void> = Promise.resolve()
+
+  // Registered once per instance, before any configured team.
+  const baseline = context.agent.transform((editor) => applyBaseline(editor))
 
   async function applyNow(policy: AutoPolicy): Promise<void> {
     await registration?.dispose()
@@ -252,6 +277,7 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
     async dispose() {
       await registration?.dispose()
       registration = undefined
+      await (await baseline).dispose()
     },
   }
 }

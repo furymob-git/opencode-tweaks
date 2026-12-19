@@ -153,13 +153,19 @@ describe("auto agent registration", () => {
     }
 
     const registration = startAutoAgents(context)
+    // The baseline runs at once so every instance knows the roles.
+    expect(transforms).toHaveLength(1)
+    expect(editor.get("auto-worker")?.hidden).toBe(true)
+    expect(editor.get("auto")).toBeUndefined()
+
     await registration.apply({ ...defaultPolicy(), enabled: true, profile: "free" })
 
-    expect(transforms).toHaveLength(1)
+    expect(transforms).toHaveLength(2)
+    expect(editor.get("auto-worker")?.hidden).toBe(false)
     expect(registration.team().get("auto-worker")?.id).toBe("free-big")
 
     await registration.apply({ ...defaultPolicy(), enabled: false })
-    expect(transforms).toHaveLength(2)
+    expect(transforms).toHaveLength(3)
     expect(editor.get("auto")).toBeUndefined()
 
     await registration.dispose()

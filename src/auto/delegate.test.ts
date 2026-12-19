@@ -26,6 +26,7 @@ function harness(input: {
       {
         id: "caller",
         agent: input.agent ?? "auto",
+        projectID: "proj",
         ...(input.parentID ? { parentID: input.parentID } : {}),
         location: { directory: "C:/repo" },
       },
@@ -39,8 +40,20 @@ function harness(input: {
   const created: unknown[] = []
   const prompts: unknown[] = []
   const interrupted: string[] = []
+  const worktrees: unknown[] = []
+  const removedWorktrees: unknown[] = []
+  const moved: unknown[] = []
 
   const context: DelegateSessionContext = {
+    worktree: {
+      create: async (value) => {
+        worktrees.push(value)
+        return { directory: value.directory ?? "generated" }
+      },
+      remove: async (value) => {
+        removedWorktrees.push(value)
+      },
+    },
     session: {
       get: async ({ sessionID }) => sessions.get(sessionID),
       create: async (value) => {
@@ -63,10 +76,13 @@ function harness(input: {
       interrupt: async ({ sessionID }) => {
         interrupted.push(sessionID)
       },
+      move: async (value) => {
+        moved.push(value)
+      },
     },
   }
 
-  return { context, created, prompts, interrupted }
+  return { context, created, prompts, interrupted, worktrees, removedWorktrees, moved }
 }
 
 describe("delegate input", () => {
@@ -200,5 +216,65 @@ describe("delegating a task", () => {
     expect(result.status).toBe("failed")
     expect(result.error).toBe("the subagent timed out")
     expect(test.interrupted).toEqual(["child"])
+  })
+
+  it("runs a writer in its own worktree and keeps it on success", async () => {
+    const test = harness({})
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, worktreeFor: (role) => role === "worker" },
+      "caller",
+      { role: "worker", brief: "edit", files: ["a.ts"], verify: [] },
+    )
+
+    expect(test.worktrees).toHaveLength(1)
+    const worktree = test.worktrees[0] as { projectID: string; directory: string }
+    expect(worktree.projectID).toBe("proj")
+    expect(worktree.directory).toContain("repo-auto-worker-")
+
+    expect(test.moved).toEqual([{ sessionID: "child", directory: worktree.directory }])
+    expect(result.worktree).toBe(worktree.directory)
+    expect(test.removedWorktrees).toEqual([])
+  })
+
+  it("removes the worktree without force when the task fails", async () => {
+    const test = harness({
+      wait: async () => {
+        throw new Error("child failed")
+      },
+    })
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, worktreeFor: () => true },
+      "caller",
+      { role: "worker", brief: "edit", files: [], verify: [] },
+    )
+
+    expect(result.status).toBe("failed")
+    expect(result.error).toBe("child failed")
+    expect(test.removedWorktrees).toEqual([
+      {
+        projectID: "proj",
+        directory: expect.stringContaining("repo-auto-worker-"),
+        force: false,
+      },
+    ])
+  })
+
+  it("lets one call opt out of isolation", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, { ...options, worktreeFor: () => true }, "caller", {
+      role: "worker",
+      brief: "edit",
+      files: [],
+      verify: [],
+      worktree: false,
+    })
+
+    expect(test.worktrees).toEqual([])
+    expect(test.created[0]).toMatchObject({ location: { directory: "C:/repo" } })
   })
 })

@@ -3,6 +3,7 @@ import { type AutoProfile, isAutoProfile } from "./models"
 export type PlanFirst = "auto" | "always" | "never"
 export type ParallelSetting = "auto" | 1 | 2 | 3 | 4 | 5 | 6
 export type SubagentHistory = "keep" | "archive"
+export type WorktreeSetting = "auto" | "always" | "off"
 
 /** What the TUI last told the server about Auto. */
 export interface AutoPolicy {
@@ -11,6 +12,7 @@ export interface AutoPolicy {
   readonly planFirst: PlanFirst
   readonly maxParallel: ParallelSetting
   readonly subagentHistory: SubagentHistory
+  readonly worktrees: WorktreeSetting
 }
 
 export function defaultPolicy(): AutoPolicy {
@@ -20,7 +22,18 @@ export function defaultPolicy(): AutoPolicy {
     planFirst: "auto",
     maxParallel: "auto",
     subagentHistory: "archive",
+    worktrees: "auto",
   }
+}
+
+/**
+ * Whether a role gets its own worktree. In auto only writers are isolated:
+ * readers share the workspace and cost nothing extra.
+ */
+export function wantWorktree(setting: WorktreeSetting, role: string): boolean {
+  if (setting === "always") return true
+  if (setting === "off") return false
+  return role === "worker" || role === "integrator"
 }
 
 function booleanValue(value: unknown, fallback: boolean): boolean {
@@ -43,6 +56,10 @@ function historyValue(value: unknown, fallback: SubagentHistory): SubagentHistor
   return value === "keep" || value === "archive" ? value : fallback
 }
 
+function worktreeValue(value: unknown, fallback: WorktreeSetting): WorktreeSetting {
+  return value === "auto" || value === "always" || value === "off" ? value : fallback
+}
+
 /** Applies an RPC input on top of the current policy, ignoring invalid values. */
 export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
   const value =
@@ -54,6 +71,7 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     planFirst: planFirstValue(value.planFirst, current.planFirst),
     maxParallel: parallelValue(value.maxParallel, current.maxParallel),
     subagentHistory: historyValue(value.subagentHistory, current.subagentHistory),
+    worktrees: worktreeValue(value.worktrees, current.worktrees),
   }
 }
 

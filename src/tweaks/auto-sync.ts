@@ -53,6 +53,7 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       planFirst: String(setting("planFirst")),
       maxParallel: String(setting("maxParallel")),
       subagentHistory: String(setting("subagentHistory")),
+      worktrees: String(setting("worktrees")),
     }
 
     pending = pending.then(async () => {

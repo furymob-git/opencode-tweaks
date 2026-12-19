@@ -130,6 +130,7 @@ export const Auto = Rpc.define({
           planFirst: { type: "string", enum: ["auto", "always", "never"] },
           maxParallel: { type: "string", enum: ["auto", "1", "2", "3", "4", "5", "6"] },
           subagentHistory: { type: "string", enum: ["keep", "archive"] },
+          worktrees: { type: "string", enum: ["auto", "always", "off"] },
         },
         additionalProperties: false,
       } as const,
