@@ -6,6 +6,7 @@ import {
   pickVariant as chooseVariant,
   contextScore,
   DEFAULT_ROUTING_WEIGHTS,
+  effortRank,
   freshnessScore,
   ROUTING_FACTORS,
   type RoutingFactor,
@@ -154,7 +155,15 @@ export function toAutoModel(value: unknown): AutoModel | undefined {
     context: numberValue(limit?.context) ?? 0,
     maxOutput: numberValue(limit?.output) ?? 0,
     tools: capabilities?.tools === true,
-    reasoning: capabilities?.reasoning === true || item.reasoning === true,
+    // The host catalog publishes no reasoning flag (only tools, modalities and
+    // temperature). An effort-named variant is the evidence we do have: a model
+    // that offers low/high/max can spend more thinking. A model with a fixed
+    // hidden reasoning mode and no variants reads as non-reasoning, which is
+    // the honest limit of the public data.
+    reasoning:
+      capabilities?.reasoning === true ||
+      item.reasoning === true ||
+      variants.some((variant) => effortRank(variant) !== undefined),
     input: stringList(capabilities?.input),
     output: stringList(capabilities?.output),
     variants,
