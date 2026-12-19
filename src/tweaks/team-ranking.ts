@@ -90,26 +90,13 @@ export function pageEntries(
 }
 
 /**
- * A fixed-width bar of `value` against `max`, by magnitude. Solid blocks with
- * a half block when the fraction earns one, and blank space after: a dither
- * track reads as noise in a terminal, empty space reads as the remainder.
+ * Cells a value fills on a track of `width`, 0..width. The view paints the
+ * result as a solid background rectangle: exact widths, no block glyphs to
+ * turn into ragged shapes.
  */
-export function bar(value: number, max: number, width = 18): string {
+export function fill(value: number, max: number, width: number): number {
   const ratio = max > 0 ? Math.min(1, Math.abs(value) / max) : 0
-  const exact = ratio * width
-  const full = Math.floor(exact)
-  const half = exact - full >= 0.5
-  return `${"█".repeat(full)}${half ? "▌" : ""}`.padEnd(width, " ")
-}
-
-/** Splits a list into groups of at most `size`. */
-export function chunk<T>(items: readonly T[], size: number): T[][] {
-  const width = Math.max(1, Math.floor(size))
-  const groups: T[][] = []
-  for (let index = 0; index < items.length; index += width) {
-    groups.push(items.slice(index, index + width))
-  }
-  return groups
+  return Math.round(ratio * Math.max(0, width))
 }
 
 /** Five-row block glyphs for the poster's big number. */
