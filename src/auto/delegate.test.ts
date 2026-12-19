@@ -14,6 +14,8 @@ import {
 const options: DelegateOptions = {
   agentFor: (role) => `auto-${role}`,
   modelFor: () => ({ providerID: "free-provider", id: "free-big" }),
+  // The fake workspace has a git checkout, so worktree tests stay meaningful.
+  gitWorkspace: () => true,
 }
 
 function harness(input: {
@@ -330,6 +332,21 @@ describe("delegating a task", () => {
     expect(activeWriters.value).toBe(1)
   })
 
+  it("skips the worktree outside a git checkout", async () => {
+    const test = harness({})
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, gitWorkspace: () => false, worktreeFor: () => true },
+      "caller",
+      { role: "worker", brief: "edit", files: ["a.ts"], verify: [] },
+    )
+
+    expect(test.worktrees).toEqual([])
+    expect(test.moved).toEqual([])
+    expect(result.status).toBe("done")
+  })
+
   it("removes the worktree without force when the task fails", async () => {
     const test = harness({
       wait: async () => {
@@ -487,6 +504,26 @@ describe("delegation limits", () => {
       resource: "npm test -- auth *",
       effect: "allow",
     })
+  })
+
+  it("lets a reviewer run only its verification commands", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, options, "caller", {
+      role: "reviewer",
+      brief: "review",
+      files: [],
+      verify: ["npm test", "tsc -p src"],
+    })
+
+    expect(permissionsOf(test.created[0])).toEqual([
+      { action: "shell", resource: "*", effect: "deny" },
+      { action: "shell", resource: "npm test *", effect: "allow" },
+      { action: "shell", resource: "tsc -p src *", effect: "allow" },
+      { action: "bash", resource: "*", effect: "deny" },
+      { action: "bash", resource: "npm test *", effect: "allow" },
+      { action: "bash", resource: "tsc -p src *", effect: "allow" },
+    ])
   })
 
   it("does not open edit for a read-only role", async () => {

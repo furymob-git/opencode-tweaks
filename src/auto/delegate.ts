@@ -9,6 +9,7 @@ import {
 } from "./limits"
 import {
   cleanupWorktree,
+  isGitWorkspace,
   linkNodeModules,
   prepareWorktree,
   unlinkNodeModules,
@@ -124,6 +125,8 @@ export interface DelegateOptions {
   readonly timeoutMs?: number
   /** Whether this role gets its own worktree. Defaults to no isolation. */
   readonly worktreeFor?: (role: DelegateRole, parallel: boolean) => boolean
+  /** Whether a directory is inside a git checkout. Defaults to the real check. */
+  readonly gitWorkspace?: (directory: string) => boolean
   /** Writers in flight, shared per plugin instance, for that decision. */
   readonly activeWriters?: { value: number }
   /** Commits the worker's changes so the branch can be integrated. */
@@ -865,9 +868,13 @@ async function runDelegation(
   const location = record(caller.location)
   const directory = stringValue(location?.directory)
   const projectID = stringValue(caller.projectID)
+  // A worktree needs a git checkout: outside one, isolate nothing and let the
+  // task run in the workspace instead of failing on a host call it cannot serve.
+  const inGit = directory === undefined || (options.gitWorkspace ?? isGitWorkspace)(directory)
   const wantsWorktree =
     (input.worktree ?? options.worktreeFor?.(input.role, parallel) ?? false) &&
-    context.worktree !== undefined
+    context.worktree !== undefined &&
+    inGit
 
   const taskBranch = worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`)
   let worktree: WorktreeRef | undefined
@@ -889,11 +896,23 @@ async function runDelegation(
   // a worker cannot edit or run outside them. Verification commands are always
   // allowed, otherwise a limited worker could not check its own work.
   const writer = isWriterRole(input.role)
-  const commands = input.limits?.commands ? [...input.limits.commands, ...input.verify] : undefined
-  const limits = input.limits ? { ...input.limits, ...(commands ? { commands } : {}) } : undefined
+  // A reviewer may run the verification commands it is given. The session
+  // ruleset is layered after the agent's own (defaults -> agent -> session),
+  // so it can allow exactly those without opening a general shell.
+  const verifyShell = input.role === "reviewer" && input.verify.length > 0
+  const commands = input.limits?.commands
+    ? [...input.limits.commands, ...input.verify]
+    : verifyShell
+      ? [...input.verify]
+      : undefined
+  const limits = input.limits
+    ? { ...input.limits, ...(commands ? { commands } : {}) }
+    : commands
+      ? { commands }
+      : undefined
   const permissions = delegationPermissions({
     mayEdit: writer,
-    mayShell: writer,
+    mayShell: writer || verifyShell,
     files: ownedFiles(input.files, directory),
     ...(limits ? { limits } : {}),
   })
