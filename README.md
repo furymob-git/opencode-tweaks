@@ -359,6 +359,8 @@ Auto adds an `Auto` mode next to Build and Plan. It is off by default; turn it o
 
 Subagent sessions of an Auto turn are archived when they finish: they leave the conversation history but stay reachable by ID for the team views. `Subagent history` set to `Keep` leaves them listed instead.
 
+Each delegation can be narrowed, not just briefed: the files a task owns become an enforced edit scope, `limits.deny` blocks tool actions, and `limits.commands` restricts the shell to the listed prefixes. Verification commands always stay allowed, and reading is never restricted by the file scope, so a limited worker can still inspect and check its work. A failed attempt escalates to the next model of the router's ladder, a read-only role can fan out into several candidates and keep the best report (`Best of N`), and a finished worker is reviewed and repaired in the same session before being accepted (`Repairs`).
+
 ### Portable conversations
 
 `/portable` opens a list of the conversations this workspace keeps in the repository. The first row is the current

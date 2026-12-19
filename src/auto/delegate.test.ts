@@ -108,6 +108,13 @@ describe("delegate input", () => {
     expect(
       parseDelegateInput({ brief: "x", files: ["a.ts", 3, ""], verify: ["npm test", null] }),
     ).toMatchObject({ files: ["a.ts"], verify: ["npm test"] })
+    expect(
+      parseDelegateInput({
+        brief: "x",
+        limits: { deny: ["webfetch", 3], commands: ["git", ""] },
+      }),
+    ).toMatchObject({ limits: { deny: ["webfetch"], commands: ["git"] } })
+    expect(parseDelegateInput({ brief: "x", limits: { deny: [] } })?.limits).toBeUndefined()
   })
 
   it("writes a brief with the goal, ownership, acceptance and the report contract", () => {
@@ -163,15 +170,14 @@ describe("delegating a task", () => {
       verify: ["npm test -- auth"],
     })
 
-    expect(test.created).toEqual([
-      {
-        parentID: "caller",
-        agent: "auto-worker",
-        title: "worker: Add the refresh path",
-        model: { providerID: "free-provider", id: "free-big" },
-        location: { directory: "C:/repo" },
-      },
-    ])
+    expect(test.created).toHaveLength(1)
+    expect(test.created[0]).toMatchObject({
+      parentID: "caller",
+      agent: "auto-worker",
+      title: "worker: Add the refresh path",
+      model: { providerID: "free-provider", id: "free-big" },
+      location: { directory: "C:/repo" },
+    })
     expect(test.prompts).toHaveLength(1)
     expect(String((test.prompts[0] as { text: string }).text)).toContain("Owned files")
     expect(result).toMatchObject({
@@ -336,6 +342,89 @@ describe("delegating a task", () => {
 
     expect(test.worktrees).toEqual([])
     expect(test.created[0]).toMatchObject({ location: { directory: "C:/repo" } })
+  })
+})
+
+describe("delegation limits", () => {
+  interface Rule {
+    action: string
+    resource: string
+    effect: string
+  }
+  const permissionsOf = (value: unknown): Rule[] =>
+    (value as { permissions?: Rule[] }).permissions ?? []
+
+  it("enforces the owned files on edit, not on read", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "edit",
+      files: ["src/auth/client.ts"],
+      verify: [],
+    })
+
+    const rules = permissionsOf(test.created[0])
+    expect(rules).toContainEqual({ action: "edit", resource: "*", effect: "deny" })
+    expect(rules).toContainEqual({
+      action: "edit",
+      resource: "src/auth/client.ts",
+      effect: "allow",
+    })
+    expect(rules.some((rule) => rule.action === "read")).toBe(false)
+  })
+
+  it("writes the enforced limits into the brief", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "edit",
+      files: ["src/a.ts"],
+      verify: ["npm test"],
+      limits: { deny: ["webfetch"], commands: ["git"] },
+    })
+
+    const text = (test.prompts[0] as { text: string }).text
+    expect(text).toContain("Editing is enforced to these paths")
+    expect(text).toContain("Denied tools (enforced): webfetch")
+    expect(text).toContain("Shell commands allowed (enforced): git")
+  })
+
+  it("always allows the verification commands", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "edit",
+      files: [],
+      verify: ["npm test -- auth"],
+      limits: { commands: ["git"] },
+    })
+
+    const rules = permissionsOf(test.created[0])
+    expect(rules).toContainEqual({ action: "shell", resource: "git *", effect: "allow" })
+    expect(rules).toContainEqual({
+      action: "shell",
+      resource: "npm test -- auth *",
+      effect: "allow",
+    })
+  })
+
+  it("does not open edit for a read-only role", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, options, "caller", {
+      role: "reviewer",
+      brief: "review",
+      files: ["src/a.ts"],
+      verify: [],
+      limits: { deny: ["webfetch"] },
+    })
+
+    expect(permissionsOf(test.created[0])).toEqual([
+      { action: "webfetch", resource: "*", effect: "deny" },
+    ])
   })
 })
 
@@ -601,6 +690,8 @@ describe("repair loop", () => {
     // One worker session, two reviewer sessions, and the worker prompted twice.
     expect(test.created).toHaveLength(3)
     expect((test.created[1] as { agent: string }).agent).toBe("auto-reviewer")
+    // The review runs under its own agent rules, never the worker's limits.
+    expect((test.created[1] as { permissions?: unknown }).permissions).toBeUndefined()
     expect(test.prompts).toHaveLength(4)
     expect((test.prompts[2] as { sessionID: string }).sessionID).toBe("child")
     expect((test.prompts[2] as { text: string }).text).toContain("off by one")

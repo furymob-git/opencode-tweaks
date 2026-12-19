@@ -1,6 +1,7 @@
 import { type CandidateResult, ideaPrompt, selectCandidate } from "./best-of-n"
 import type { CommitInput, CommitResult } from "./commit"
 import { buildLadder, escalate, type LadderEntry } from "./escalation"
+import { type DelegationLimits, delegationPermissions, type PermissionRule } from "./limits"
 import {
   cleanupWorktree,
   linkNodeModules,
@@ -48,6 +49,8 @@ export interface DelegateInput {
   readonly verify: readonly string[]
   /** Per-call override of the worktree policy. */
   readonly worktree?: boolean
+  /** Extra narrowing enforced on the child session, not just asked in the brief. */
+  readonly limits?: DelegationLimits
 }
 
 export interface ModelRef {
@@ -90,6 +93,7 @@ export interface DelegateSessionContext {
       readonly title?: string
       readonly model?: ModelRef
       readonly location?: { readonly directory: string }
+      readonly permissions?: readonly PermissionRule[]
     }): Promise<unknown>
     prompt(input: { readonly sessionID: string; readonly text: string }): Promise<unknown>
     wait(input: { readonly sessionID: string }): Promise<unknown>
@@ -148,6 +152,7 @@ export function parseDelegateInput(value: unknown): DelegateInput | undefined {
   const brief = stringValue(item?.brief)?.trim()
   if (!item || !brief) return undefined
 
+  const limits = parseLimits(item.limits)
   return {
     role: isDelegateRole(item.role) ? item.role : "worker",
     brief,
@@ -156,15 +161,49 @@ export function parseDelegateInput(value: unknown): DelegateInput | undefined {
     acceptance: stringValue(item.acceptance)?.trim(),
     verify: stringList(item.verify),
     worktree: typeof item.worktree === "boolean" ? item.worktree : undefined,
+    ...(limits ? { limits } : {}),
   }
+}
+
+/** Reads the optional narrowing, keeping only non-empty lists. */
+export function parseLimits(value: unknown): DelegationLimits | undefined {
+  const item = record(value)
+  if (!item) return undefined
+
+  const deny = stringList(item.deny)
+  const commands = stringList(item.commands)
+  if (deny.length === 0 && commands.length === 0) return undefined
+
+  return {
+    ...(deny.length > 0 ? { deny } : {}),
+    ...(commands.length > 0 ? { commands } : {}),
+  }
+}
+
+/** Roles that may edit files, so their owned paths can be enforced. */
+export function isWriterRole(role: DelegateRole): boolean {
+  return role === "worker" || role === "integrator"
 }
 
 /** The message the child receives. Everything variable stays at the end. */
 export function briefText(input: DelegateInput): string {
   const lines = [`Goal: ${input.brief}`]
-  if (input.files.length > 0) lines.push(`Owned files: ${input.files.join(", ")}`)
+  if (input.files.length > 0) {
+    lines.push(`Owned files: ${input.files.join(", ")}`)
+    if (isWriterRole(input.role)) {
+      lines.push("Editing is enforced to these paths; reading stays open.")
+    }
+  }
   if (input.acceptance) lines.push(`Acceptance: ${input.acceptance}`)
   if (input.verify.length > 0) lines.push(`Verify with: ${input.verify.join(" && ")}`)
+  if (input.limits?.deny?.length) {
+    lines.push(`Denied tools (enforced): ${input.limits.deny.join(", ")}`)
+  }
+  if (isWriterRole(input.role) && input.limits?.commands?.length) {
+    lines.push(
+      `Shell commands allowed (enforced): ${input.limits.commands.join(" | ")}. Anything else is denied.`,
+    )
+  }
   lines.push(
     'Return only JSON: {"status":"done|blocked","summary":"...","files":["..."],"tests":{"command":"...","passed":true},"blockers":["..."]}',
   )
@@ -366,6 +405,8 @@ interface AttemptPlan {
   readonly taskBranch: string
   /** Whether this attempt may commit its worktree. Reviews never commit. */
   readonly commits?: boolean
+  /** Session ruleset narrowing the agent's own rules. */
+  readonly permissions?: readonly PermissionRule[]
 }
 
 interface AttemptOutcome {
@@ -390,6 +431,9 @@ async function runAttempt(
         title: plan.label,
         ...(plan.model ? { model: plan.model } : {}),
         ...(plan.directory ? { location: { directory: plan.directory } } : {}),
+        ...(plan.permissions && plan.permissions.length > 0
+          ? { permissions: plan.permissions }
+          : {}),
       }),
     )
 
@@ -555,9 +599,10 @@ async function repairAttempt(
       ...base,
       agent: options.agentFor("reviewer"),
       ...(reviewerModel ? { model: reviewerModel } : {}),
-      input: { ...base.input, brief: reviewBrief(base.input, current) },
+      input: { role: "reviewer", brief: reviewBrief(base.input, current), files: [], verify: [] },
       label: `${base.label} · review ${round}`,
       commits: false,
+      permissions: [],
     })
 
     // A review that could not run is not a verdict against the worker.
@@ -789,6 +834,19 @@ export async function delegateTask(
     return failure(input.role, error)
   }
 
+  // The owned files and the requested commands become real session rules, so
+  // a worker cannot edit or run outside them. Verification commands are always
+  // allowed, otherwise a limited worker could not check its own work.
+  const writer = isWriterRole(input.role)
+  const commands = input.limits?.commands ? [...input.limits.commands, ...input.verify] : undefined
+  const limits = input.limits ? { ...input.limits, ...(commands ? { commands } : {}) } : undefined
+  const permissions = delegationPermissions({
+    mayEdit: writer,
+    mayShell: writer,
+    files: input.files,
+    ...(limits ? { limits } : {}),
+  })
+
   const base: AttemptPlan = {
     callerSessionID,
     input,
@@ -797,6 +855,7 @@ export async function delegateTask(
     label: titleOf(input),
     ...(worktree ? { worktree, directory: worktree.checkout } : directory ? { directory } : {}),
     taskBranch,
+    ...(permissions.length > 0 ? { permissions } : {}),
   }
 
   const count = plannedCandidates(options, input.role)
@@ -837,6 +896,14 @@ export const DELEGATE_INPUT = {
     acceptance: { type: "string" },
     verify: { type: "array", items: { type: "string" } },
     worktree: { type: "boolean" },
+    limits: {
+      type: "object",
+      properties: {
+        deny: { type: "array", items: { type: "string" } },
+        commands: { type: "array", items: { type: "string" } },
+      },
+      additionalProperties: false,
+    },
   },
   required: ["brief"],
   additionalProperties: false,
