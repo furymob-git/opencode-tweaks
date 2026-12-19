@@ -77,6 +77,16 @@ export function contextScore(context: number, center = CONTEXT_CENTER): number {
   return 1 + CONTEXT_BONUS * (1 - Math.exp(-Math.log(ratio) / CONTEXT_SLOPE))
 }
 
+/**
+ * Capability's weighted contribution, centered on the neutral prior: a model
+ * with no evidence contributes nothing, a measured model above the prior
+ * contributes positively, below it negatively. Centering keeps a constant
+ * prior from looking like a maximum and from dominating every bar's scale.
+ */
+export function capabilityPart(value: number, weight: number): number {
+  return (value - 0.5) * weight
+}
+
 /** 0..1 benchmarked capability for a need, or a neutral 0.5 with no evidence. */
 export function capabilityScore(
   profile: ModelProfile | undefined,

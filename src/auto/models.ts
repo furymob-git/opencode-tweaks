@@ -2,6 +2,7 @@ import { charged } from "../usage/catalog"
 import { type ModelPrice, priceFor } from "../usage/cost"
 import type { ModelProfile, Skill } from "./bench/types"
 import {
+  capabilityPart,
   capabilityScore,
   pickVariant as chooseVariant,
   contextScore,
@@ -355,10 +356,12 @@ export function rankModelScores(
       variant: variantScore(model.variants.length),
     }
     const parts = Object.fromEntries(
-      ROUTING_FACTORS.map((factor) => [
-        factor,
-        factor === "cost" ? -raw[factor] * weights[factor] * scale : raw[factor] * weights[factor],
-      ]),
+      ROUTING_FACTORS.map((factor) => {
+        if (factor === "cost") return [factor, -raw[factor] * weights[factor] * scale]
+        // Capability is centered: a neutral prior must not read as a maximum.
+        if (factor === "capability") return [factor, capabilityPart(raw[factor], weights[factor])]
+        return [factor, raw[factor] * weights[factor]]
+      }),
     ) as Record<RoutingFactor, number>
     const total = ROUTING_FACTORS.reduce((sum, factor) => sum + parts[factor], 0)
 
