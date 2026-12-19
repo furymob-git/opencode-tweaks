@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { findModelTargets, modelNames, startModelNote } from "./model-note"
 
 const ITALIC = 4
+const LABELS = ["auto", "build"]
 
 class FakeText {
   readonly plainText: string
@@ -57,15 +58,14 @@ describe("model note", () => {
     vi.useRealTimers()
   })
 
-  it("finds the model, provider and variant texts next to the agent label", () => {
+  it("finds the model, provider and variant texts in the composer row", () => {
     const { root } = composer()
 
-    const found = findModelTargets(root, {
-      agent: "auto",
-      model: "DeepSeek V4.1 Flash",
-      provider: "OpenCode Go",
-      variant: "max",
-    })
+    const found = findModelTargets(
+      root,
+      { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go", variant: "max" },
+      LABELS,
+    )
 
     expect(found?.model.plainText).toBe("DeepSeek V4.1 Flash")
     expect(found?.provider?.plainText).toBe("OpenCode Go")
@@ -78,68 +78,58 @@ describe("model note", () => {
       new FakeBox().add(new FakeText("DeepSeek V4.1 F…"), new FakeText("OpenCode Go")),
     )
 
-    const found = findModelTargets(root, {
-      agent: "Auto",
-      model: "DeepSeek V4.1 Flash 1214 Free",
-      provider: "OpenCode Go",
-    })
-
-    expect(found?.model.plainText).toBe("DeepSeek V4.1 F…")
-    expect(found?.provider?.plainText).toBe("OpenCode Go")
+    expect(
+      findModelTargets(
+        root,
+        { model: "DeepSeek V4.1 Flash 1214 Free", provider: "OpenCode Go" },
+        LABELS,
+      )?.provider?.plainText,
+    ).toBe("OpenCode Go")
   })
 
   it("ignores transcript lines and model pickers", () => {
     const transcript = new FakeBox().add(
       new FakeText("Auto · DeepSeek V4.1 Flash · 12s · 45 tok/s"),
     )
-    expect(
-      findModelTargets(transcript, { agent: "Auto", model: "DeepSeek V4.1 Flash" }),
-    ).toBeUndefined()
+    expect(findModelTargets(transcript, { model: "DeepSeek V4.1 Flash" }, LABELS)).toBeUndefined()
 
     const picker = new FakeBox().add(
-      new FakeBox().add(new FakeText("DeepSeek V4.1 Flash"), new FakeText("OpenCode Go")),
+      new FakeText("Models"),
+      new FakeBox().add(
+        new FakeBox().add(new FakeText("DeepSeek V4.1 Flash"), new FakeText("OpenCode Go")),
+      ),
     )
     expect(
-      findModelTargets(picker, { agent: "Auto", model: "DeepSeek V4.1 Flash" }),
+      findModelTargets(picker, { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" }, LABELS),
     ).toBeUndefined()
   })
 
-  it("names only the routed conductor model of the active session", () => {
-    const model = { providerID: "p", id: "m", variant: "max" }
+  it("names only the routed model of the composer's live selection", () => {
     const base = {
-      route: () => ({ type: "session", sessionID: "s1" }),
-      session: () => ({ agent: "auto", model }),
-      agents: () => [{ id: "auto", name: "Auto", model }],
+      model: () => ({ providerID: "p", modelID: "m", variant: "max" }),
+      agents: () => [{ id: "auto", model: { providerID: "p", id: "m" } }],
       models: () => [{ providerID: "p", id: "m", name: "Big Model" }],
       providers: () => [{ id: "p", name: "Provider" }],
     }
 
     expect(modelNames(base)).toEqual({
-      agent: "Auto",
       model: "Big Model",
       provider: "Provider",
       variant: "max",
     })
     expect(
-      modelNames({
-        ...base,
-        session: () => ({ agent: "auto", model: { providerID: "p", id: "other" } }),
-      }),
+      modelNames({ ...base, model: () => ({ providerID: "p", modelID: "other" }) }),
     ).toBeUndefined()
-    expect(modelNames({ ...base, session: () => ({ agent: "build", model }) })).toBeUndefined()
-    expect(modelNames({ ...base, route: () => ({ type: "home" }) })).toBeUndefined()
+    expect(modelNames({ ...base, model: () => undefined })).toBeUndefined()
+    expect(modelNames({ ...base, agents: () => [{ id: "auto" }] })).toBeUndefined()
   })
 
   it("sets the italic bit and restores the exact attributes", () => {
     const { root, model } = composer()
     const note = startModelNote({ renderer: { root } }, { italic: ITALIC })
+    const names = { model: "DeepSeek V4.1 Flash", provider: "OpenCode Go", variant: "max" }
 
-    note.show({
-      agent: "Auto",
-      model: "DeepSeek V4.1 Flash",
-      provider: "OpenCode Go",
-      variant: "max",
-    })
+    note.show(names, LABELS)
     expect(model.children.map((child) => (child as FakeText).attributes)).toEqual([
       0,
       ITALIC,
@@ -157,7 +147,7 @@ describe("model note", () => {
     vi.useFakeTimers()
     const { root, model } = composer()
     const note = startModelNote({ renderer: { root } }, { italic: ITALIC })
-    note.show({ agent: "Auto", model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" })
+    note.show({ model: "DeepSeek V4.1 Flash", provider: "OpenCode Go" }, LABELS)
 
     const old = model.children[1] as FakeText
     expect(old.attributes).toBe(ITALIC)
@@ -167,6 +157,7 @@ describe("model note", () => {
       new FakeText("OpenCode Go"),
     )
     root.children.splice(1, 1, rebuilt)
+    rebuilt.parent = root
     vi.advanceTimersByTime(500)
 
     expect(old.attributes).toBe(0)
