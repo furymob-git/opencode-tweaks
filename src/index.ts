@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
+import { createPlanStore, planTool } from "./auto/plan-tool"
 import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
@@ -22,7 +23,9 @@ export default Plugin.define({
     const vault = createPasswordVault()
     const feedback = createFeedbackGate()
     const autoAgents = startAutoAgents(context)
+    const autoPlans = createPlanStore()
     const autoTools = startAutoTools(context, [
+      planTool(context, autoPlans),
       delegateTool(context, {
         agentFor: (role) => `auto-${role}`,
         modelFor: (role) => {
