@@ -12,6 +12,7 @@ describe("tweaks registry", () => {
       ["model", "Usage"],
       ["progress", "Sessions"],
       ["portable", "Sessions"],
+      ["auto", "Sessions"],
     ])
   })
 })

@@ -116,6 +116,7 @@ read-only local statistics.
 | Usage    | `model`    | Current model list price and peak state in the sidebar.            | On      |
 | Sessions | `progress` | Live plan progress; free unless `Model estimate` is on.            | On      |
 | Sessions | `portable` | Conversations carried with the workspace and reopened on every PC. | On      |
+| Sessions | `auto`     | A conductor mode that plans and delegates to a team of subagents.  | Off     |
 
 ### Quota
 
@@ -307,23 +308,26 @@ one short fixed instruction to the system prompt, roughly 50 tokens, and the mod
 hidden zero-width link whose label and target are both U+200B and whose title is the percentage, such as
 `[U+200B](U+200B "67")`. The link renders as nothing and the answer follows on the next line, so the conversation stays
 clean and no extra request is made. The instruction is only sent while the strip can use it: an armed turn in
-`On /progress`, or any turn in `Every turn`. It is static, so it does not change between requests; each link costs a
-few output tokens. The strip follows the last link of the current turn, shows `67%` as the count, and drives the
+`On /progress`, or any turn in `Every turn`. The system copy is static, so the cached prefix stays stable; each link
+costs a few output tokens. The strip follows the last link of the current turn, shows `67%` as the count, and drives the
 bar to `67` percent while the turn runs. A successful turn fills the bar and shows `Done` without asking the model for a
 final `100`; the instruction caps the link at `99`. A turn that fails or is interrupted keeps the red stopped state. The
 parser only accepts the exact hidden link at the start of a reply, with text after it on the same line or the next, so a
 visible percentage, a quoted example, or a link-only message never fakes an estimate; the strip falls back to the
 activity line instead. Turn the setting off and the instruction disappears; a turn with no estimate costs nothing.
-Changing the estimate or update mode mid-session invalidates the cached prefix once. Only the session on screen receives
-the instruction, so subagents and background sessions keep their normal prompt.
+Changing the estimate or update mode mid-session invalidates the cached prefix once. Only the armed sessions, or the
+turn on screen in `Every turn`, receive the instruction; subagents and unarmed background sessions keep their normal
+prompt.
 
 `Estimate updates` defaults to `Replies only`. `Before tools` asks the model to write one short visible status line
 before each tool call, starting with the same hidden link, such as `[U+200B](U+200B "45") Working`. The status line may
 be only the link; when a tool call follows it in the same message, the strip still counts it. The parser reads the marker
 from that line, so while the strip follows the estimate instead of a fresh todo plan, a long tool loop keeps the
-percentage moving between replies. The instruction itself is about 25 tokens longer; each status line adds a few output
-tokens and one short line per tool call, and on a tool-heavy turn those lines add up and stay in the conversation as
-context. `Replies only` adds no chatter.
+percentage moving between replies. The system instruction is about 25 tokens longer, and a one-line reminder rides at
+the end of the turn's user message, about 20 more tokens per request, because models otherwise skip the status line at
+the point of a tool call. That reminder is only on the request and is never written to the session. Each status line
+adds a few output tokens and one short line per tool call, and on a tool-heavy turn those lines add up and stay in the
+conversation as context. `Replies only` adds no chatter.
 
 `Task label` shows the current todo, or the running tool without a plan. It only changes the text: turning it off never
 asks the model for anything. `Elapsed time` shows how long the turn has run. `Animation` copies OpenCode's own update
@@ -346,6 +350,22 @@ the bar.
 The `Info` section of `/tweaks` carries the local progress counters (bars shown, plans read, commands run, completed
 turns, tracked time, last bar), alongside the project's sessions, tokens, cost, branch, portable file totals, and the
 number of enabled tweaks. It is read-only and nothing leaves the machine.
+
+### Auto
+
+Auto adds an `Auto` mode next to Build and Plan. It is off by default; turn it on in `/tweaks` and the mode plus a team of role agents appear: a conductor, a scout, a planner, a worker, a reviewer, and an integrator. The conductor sizes the task first, like a person with a team on call: a small task it does itself in the workspace, a medium one it hands to one worker and reviews, and a large one it plans, runs in parallel waves with worktree isolation, reviews and repairs, then integrates. It never hires for work it can finish itself, and never does alone what would overflow its context. Each role has a fixed prompt and tool set so the cached prefix stays stable.
+
+`Profile` decides how models are picked for each role. `Free` uses only zero-cost models, `Eco` the cheapest that fits, `Balanced` adapts to the task, `Result` prefers quality, and `Unlimited` ignores cost. `Plan first` forces or skips the planner, and `Max parallel workers` caps how many workers run at once. `Conductor model` decides whether the conductor itself gets a routed model from the pool or keeps the one you picked with `/model`; the role subagents are always routed. When the conductor uses its routed model, the composer's model line is shown in italics as a hint that the choice was automatic; an explicit `/model` override stays upright.
+
+The budget has nothing to configure: Auto reads the provider quota (the lowest remaining 5h, 7d or 30d window) and estimates the dollar value left from today's spend, keeping a small reserve unspent. Without quota data a conservative default keeps a paid provider bounded.
+
+Model routing is benchmark-aware. With `Benchmarks` on, Auto reads free, keyless public leaderboards (LMArena, the official SWE-bench boards, Aider Polyglot, LiveBench, the LLM Benchmarks Tracker and ULTRABENCH), caches them locally for `Benchmark cache` days, and matches their model names to your catalog. Each benchmark is normalized inside the snapshot, weighted by source trust, conditions and recency, and folded into per-model skill profiles with a confidence; thin evidence is pulled toward neutral instead of trusted. `Routing weights` tunes the score: capability from those profiles, centered on the neutral prior so a model with no data contributes nothing and a measured model above it contributes positively, context on a two-sided curve (a small window is a real handicap, about 300k is the comfort point, and a 1M or 4M window keeps only a modest bonus with heavy diminishing returns; the center adapts per role, so a scout or worker values a big window more than a conductor), price (scaled by the profile), measured tokens per second, reasoning support, freshness and variants. `Variant routing` gives each role a default effort variant, which a planned task can override with its own effort (0..5) and which a failed attempt raises before a stronger model is tried. The data refreshes itself: when a source is missing from the cache or past `Benchmark cache`, the next Auto configuration fetches it in the background, then re-routes the team. Everything degrades cleanly: no network or no cache falls back to the catalog heuristics, and nothing ever fetches while `Benchmarks` is off. Only public GETs are made, no user data is sent. `/auto benchmarks` shows the cached report; `/auto benchmarks refresh` forces the fetch now. Model names are matched against the catalog with a bounded resolver that groups provider copies, ignores configuration in parentheses and release stamps, and refuses an ambiguous name instead of guessing; a fuzzy match weighs proportionally less than an exact one.
+
+The sidebar's `Agents` module lists the team that will run. Clicking a role opens its ranking as a full-screen page in the spirit of `/stats`: the best score as a block number, a metric row, then every candidate model with the weighted contribution of each routing factor as a solid bar, its effort ladder with the variant it would run and the effort the role asks for, and the model the team currently routes marked as chosen. Four models fit per page. Pages run from the weakest models to the strongest and the view opens on the strongest page; left and right move through them, escape goes back. Speed is measured from your own finished messages (completion time) per provider and model, with the median of the steps and any step long enough to hide a suspend dropped, so a model with no clean measurement shows `n/a` instead of a made-up number.
+
+Subagent sessions of an Auto turn are archived when they finish: they leave the conversation history but stay reachable by ID for the team views. `Subagent history` set to `Keep` leaves them listed instead.
+
+Each delegation can be narrowed, not just briefed: the files a task owns become an enforced edit scope, `limits.deny` blocks tool actions, and `limits.commands` restricts the shell to the listed prefixes. Verification commands always stay allowed, and reading is never restricted by the file scope, so a limited worker can still inspect and check its work. A reviewer may run the verification commands it was given too, so its verdict can rest on executed tests instead of a reading. Worktree isolation is skipped when the workspace is not a git checkout: the task runs in place instead of failing on a host call it cannot serve. A failed attempt escalates to the next model of the router's ladder, a read-only role can fan out into several candidates and keep the best report (`Best of N`), and a finished worker is reviewed and repaired in the same session before being accepted (`Repairs`).
 
 ### Portable conversations
 

@@ -114,6 +114,300 @@ export const Progress = Rpc.define({
   events: {},
 } as const)
 
+/**
+ * The Auto switch. The TUI owns the settings; the server registers the agents
+ * and picks one model per role from the catalog it can see.
+ */
+export const Auto = Rpc.define({
+  id: "opencode-tweaks.auto",
+  methods: {
+    configure: {
+      input: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          profile: { type: "string", enum: ["free", "eco", "balanced", "result", "unlimited"] },
+          conductorModel: { type: "string", enum: ["auto", "manual"] },
+          planFirst: { type: "string", enum: ["auto", "always", "never"] },
+          maxParallel: { type: "string", enum: ["auto", "1", "2", "3", "4", "5", "6"] },
+          bestOfN: { type: "string", enum: ["auto", "off", "2", "3"] },
+          repairs: { type: "number" },
+          subagentHistory: { type: "string", enum: ["keep", "archive"] },
+          worktrees: { type: "string", enum: ["auto", "always", "off"] },
+          pruning: { type: "boolean" },
+          toolOutputTokens: { type: "number" },
+          trace: { type: "boolean" },
+          traceDays: { type: "number" },
+          spentToday: { type: "number" },
+          modelPool: { type: "object", additionalProperties: { type: "boolean" } },
+          providers: { type: "object", additionalProperties: { type: "boolean" } },
+          benchmarks: { type: "string", enum: ["auto", "off"] },
+          benchmarkDays: { type: "number" },
+          benchmarkSources: { type: "object", additionalProperties: { type: "boolean" } },
+          routingWeights: { type: "object", additionalProperties: { type: "number" } },
+          variantRouting: { type: "boolean" },
+          modelSpeed: { type: "object", additionalProperties: { type: "number" } },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+        },
+        required: ["ok"],
+        additionalProperties: false,
+      } as const,
+    },
+    trace: {
+      input: {
+        type: "object",
+        properties: {
+          turn: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          turn: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["turn", "content"],
+        additionalProperties: false,
+      } as const,
+    },
+    calibrate: {
+      input: {
+        type: "object",
+        properties: {
+          models: { type: "number" },
+          tasks: { type: "number" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          entries: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                model: { type: "string" },
+                passed: { type: "number" },
+                total: { type: "number" },
+                agreement: { type: "number" },
+                score: { type: "number" },
+              },
+              required: ["model", "passed", "total", "agreement", "score"],
+              additionalProperties: false,
+            },
+          },
+          skipped: { type: "array", items: { type: "string" } },
+          calls: { type: "number" },
+        },
+        required: ["entries", "skipped", "calls"],
+        additionalProperties: false,
+      } as const,
+    },
+    evaluate: {
+      input: {
+        type: "object",
+        properties: {
+          cases: { type: "number" },
+          timeoutMs: { type: "number" },
+          agent: { type: "string" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          model: { type: "string" },
+          passed: { type: "number" },
+          total: { type: "number" },
+          cost: { type: "number" },
+          results: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                passed: { type: "boolean" },
+                durationMs: { type: "number" },
+                error: { type: "string" },
+                directory: { type: "string" },
+                checks: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      command: { type: "string" },
+                      ok: { type: "boolean" },
+                      code: { type: "number" },
+                      output: { type: "string" },
+                    },
+                    required: ["command", "ok", "code", "output"],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ["id", "passed", "durationMs", "checks"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["model", "passed", "total", "cost", "results"],
+        additionalProperties: false,
+      } as const,
+    },
+    ranking: {
+      input: {
+        type: "object",
+        properties: {
+          role: { type: "string" },
+        },
+        required: ["role"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          role: { type: "string" },
+          title: { type: "string" },
+          profile: { type: "string" },
+          contextTarget: { type: "number" },
+          variantRouting: { type: "boolean" },
+          entries: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                model: { type: "string" },
+                name: { type: "string" },
+                provider: { type: "string" },
+                total: { type: "number" },
+                parts: { type: "object", additionalProperties: { type: "number" } },
+                context: { type: "number" },
+                price: { type: "number" },
+                free: { type: "boolean" },
+                reasoning: { type: "boolean" },
+                variants: { type: "number" },
+                speed: { type: "number" },
+                variant: { type: "string" },
+                variantList: { type: "array", items: { type: "string" } },
+                effort: { type: "number" },
+                chosen: { type: "boolean" },
+                benchmarked: { type: "boolean" },
+              },
+              required: [
+                "model",
+                "name",
+                "provider",
+                "total",
+                "parts",
+                "context",
+                "price",
+                "free",
+                "reasoning",
+                "variants",
+                "speed",
+                "variant",
+                "variantList",
+                "effort",
+                "chosen",
+                "benchmarked",
+              ],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["role", "title", "profile", "contextTarget", "variantRouting", "entries"],
+        additionalProperties: false,
+      } as const,
+    },
+    benchmarks: {
+      input: {
+        type: "object",
+        properties: {
+          refresh: { type: "boolean" },
+        },
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          generatedAt: { type: "number" },
+          sources: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                title: { type: "string" },
+                ok: { type: "boolean" },
+                models: { type: "number" },
+                scores: { type: "number" },
+                error: { type: "string" },
+                fetchedAt: { type: "number" },
+              },
+              required: ["id", "title", "ok", "models", "scores"],
+              additionalProperties: false,
+            },
+          },
+          models: { type: "number" },
+          profiles: { type: "number" },
+          coverage: { type: "number" },
+          leaders: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                skill: { type: "string" },
+                models: { type: "array", items: { type: "string" } },
+              },
+              required: ["skill", "models"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["generatedAt", "sources", "models", "profiles", "coverage", "leaders"],
+        additionalProperties: false,
+      } as const,
+    },
+    status: {
+      input: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          profile: { type: "string" },
+          agents: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                role: { type: "string" },
+                model: { type: "string" },
+              },
+              required: ["role", "model"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["enabled", "profile", "agents"],
+        additionalProperties: false,
+      } as const,
+    },
+  },
+  events: {},
+} as const)
+
 const portableEntrySchema = {
   type: "object",
   properties: {
