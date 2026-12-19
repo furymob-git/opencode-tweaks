@@ -330,8 +330,8 @@ function EntryView(props: {
                       : props.theme.text.base
                 }
                 missing={missing()}
-                missingText={factor === "capability" ? signed(value()) : undefined}
-                note={factor === "capability" && !entry().benchmarked ? "neutral" : undefined}
+                missingText={missing() ? signed(value()) : undefined}
+                note={missing() ? "neutral" : undefined}
                 theme={props.theme}
               />
             )

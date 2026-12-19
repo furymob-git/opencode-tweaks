@@ -252,6 +252,11 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
   let statuses: SourceReport[] = []
   let queue: Promise<BenchReport> = Promise.resolve(report)
 
+  // A source that just failed is not retried on every turn: the next Auto
+  // configuration would otherwise hammer an offline endpoint.
+  const failedAt = new Map<BenchSourceId, number>()
+  const RETRY_MS = 15 * 60_000
+
   const withTimeout: Fetcher = (url, init) =>
     fetchText(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeout) })
 
@@ -259,6 +264,15 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
     if (loaded) return
     cache = await readBenchCache(options.storage)
     loaded = true
+  }
+
+  /** Sources to fetch now: missing or expired, minus the recent failures. */
+  function pending(policy: BenchPolicy, force = false): BenchSourceId[] {
+    const ids = ALL_SOURCES.filter((id) => policy.sources.has(id))
+    if (force) return ids
+    return staleSources(cache, ids, policy.days, now()).filter(
+      (id) => now() - (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > RETRY_MS,
+    )
   }
 
   function recompute(catalog: readonly IdentityModel[], sources: ReadonlySet<BenchSourceId>): void {
@@ -295,7 +309,7 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
     }
 
     const ids = ALL_SOURCES.filter((id) => input.policy.sources.has(id))
-    const stale = input.force ? ids : staleSources(cache, ids, input.policy.days, now())
+    const stale = pending(input.policy, input.force === true)
 
     if (stale.length > 0) {
       const next: Partial<Record<BenchSourceId, CachedSource>> = { ...(cache?.sources ?? {}) }
@@ -313,6 +327,7 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
         const previous = cache?.sources[id]
 
         if (outcome?.status === "fulfilled") {
+          failedAt.delete(id)
           next[id] = { fetchedAt: now(), scores: outcome.value.scores }
           return {
             id,
@@ -323,6 +338,8 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
             fetchedAt: now(),
           }
         }
+
+        if (outcome?.status === "rejected") failedAt.set(id, now())
 
         return {
           id,
@@ -360,9 +377,7 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
     },
 
     stale(policy) {
-      if (!policy.enabled) return false
-      const ids = ALL_SOURCES.filter((id) => policy.sources.has(id))
-      return staleSources(cache, ids, policy.days, now()).length > 0
+      return policy.enabled && pending(policy).length > 0
     },
 
     refresh(input) {

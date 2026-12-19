@@ -187,6 +187,19 @@ describe("benchmark service", () => {
     expect(later.stale(policy({ days: 30 }))).toBe(false)
   })
 
+  it("backs off a failed source instead of retrying every turn", async () => {
+    let time = 1000
+    const fake = fakeFetch({ failSwe: true })
+    const bench = startAutoBench({ storage: memory(), fetch: fake.fetch, now: () => time })
+    const only = policy({ sources: new Set(["swe-bench"]) })
+
+    await bench.refresh({ catalog, policy: only })
+    expect(bench.stale(only)).toBe(false)
+
+    time += 16 * 60_000
+    expect(bench.stale(only)).toBe(true)
+  })
+
   it("serializes concurrent refreshes", async () => {
     const fake = fakeFetch()
     const bench = startAutoBench({ storage: memory(), fetch: fake.fetch, now: () => 1000 })
