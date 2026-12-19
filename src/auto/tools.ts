@@ -1,3 +1,4 @@
+import { type BudgetDecision, canAfford } from "./budget"
 import {
   briefText,
   DELEGATE_INPUT,
@@ -41,6 +42,10 @@ function reply(value: unknown) {
 
 export interface DelegateToolOptions extends DelegateOptions {
   readonly trace?: (span: SpanInput) => void
+  /** The budget decision of the moment, checked before spawning. */
+  readonly budget?: () => Promise<BudgetDecision>
+  /** Estimated cost of one task, from the routed model. */
+  readonly estimateFor?: (role: string, files: number) => number
 }
 
 /**
@@ -63,6 +68,36 @@ export function delegateTool(
 
       const started = Date.now()
       const model = options.modelFor(input.role)
+      const estimate = options.estimateFor?.(input.role, input.files.length) ?? 0
+      const decision = await options.budget?.()
+
+      if (decision && !canAfford(decision, estimate)) {
+        const rejected = {
+          status: "rejected",
+          error: decision.reason ?? "budget exhausted",
+          cap: decision.cap,
+          estimate,
+        }
+        options.trace?.({
+          turn: toolContext.sessionID,
+          id: `delegate-${started}`,
+          name: "auto.delegate",
+          kind: "agent",
+          status: "error",
+          durationMs: Date.now() - started,
+          role: input.role,
+          attributes: {
+            "auto.role": input.role,
+            "auto.status": "rejected",
+            "auto.cap": decision.cap,
+            "auto.estimate": estimate,
+          },
+          input: briefText(input),
+          error: rejected.error,
+        })
+        return reply(rejected)
+      }
+
       const result = await delegateTask(context, options, toolContext.sessionID, input)
 
       options.trace?.({

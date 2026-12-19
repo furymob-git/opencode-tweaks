@@ -1,4 +1,29 @@
+import { type ModelPrice, priceFor } from "../usage/cost"
+
 export type BudgetMode = "auto" | "none" | "turn" | "day"
+
+/**
+ * A conservative cost estimate for one delegated task, from the model's list
+ * price. It assumes a full brief plus a few file excerpts and a short report.
+ */
+export function estimateTaskCost(
+  model: { readonly prices: readonly ModelPrice[] } | undefined,
+  options: {
+    readonly files?: number
+    readonly inputTokens?: number
+    readonly outputTokens?: number
+  } = {},
+): number {
+  if (!model) return 0
+
+  const files = Math.max(0, options.files ?? 0)
+  const inputTokens = (options.inputTokens ?? 20_000) + files * 2_000
+  const outputTokens = options.outputTokens ?? 2_000
+  const price = priceFor(model.prices, inputTokens)
+  if (!price) return 0
+
+  return (inputTokens * price.input + outputTokens * price.output) / 1_000_000
+}
 
 export interface BudgetLimits {
   readonly mode: BudgetMode

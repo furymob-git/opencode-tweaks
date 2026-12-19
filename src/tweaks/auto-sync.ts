@@ -1,5 +1,6 @@
 import type { Context } from "@opencode/plugin/tui/context"
 import { Auto } from "../rpc"
+import { startOfDay } from "../spend/report"
 import { autoSetting, autoTweak } from "./auto"
 import type { SettingsStore } from "./settings"
 
@@ -45,6 +46,34 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
 
   let pending: Promise<void> = Promise.resolve()
 
+  /**
+   * Today's spend from the messages the TUI already holds. A session with no
+   * loaded messages falls back to its reported total, which errs high: an
+   * overestimate pauses Auto, an underestimate would burn the quota.
+   */
+  function spentToday(): number {
+    const now = Date.now()
+    const from = startOfDay(now)
+    let total = 0
+
+    for (const session of context.data.session.list()) {
+      if (session.time.updated < from) continue
+
+      const messages = context.data.session.message.list(session.id)
+      if (messages.length === 0) {
+        total += Number(session.cost ?? 0)
+        continue
+      }
+      for (const message of messages) {
+        if ((message.time?.created ?? 0) < from) continue
+        // Only assistant messages carry a cost.
+        if ("cost" in message) total += Number(message.cost ?? 0)
+      }
+    }
+
+    return total
+  }
+
   function configure(): Promise<void> {
     const location = directory(activeSession())
     const input = {
@@ -58,6 +87,10 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       toolOutputTokens: Number(setting("toolOutputTokens")),
       trace: setting("trace") !== "off",
       traceDays: Number(setting("traceDays")),
+      budgetMode: String(setting("budgetMode")),
+      budgetTurn: Number(setting("budgetTurn")),
+      budgetDay: Number(setting("budgetDay")),
+      spentToday: spentToday(),
     }
 
     pending = pending.then(async () => {

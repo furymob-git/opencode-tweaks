@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { budgetDecision, estimateTaskCost } from "./auto/budget"
 import { worktreeCommitter } from "./auto/commit"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
@@ -36,6 +37,29 @@ export default Plugin.define({
 
     const autoAgents = startAutoAgents(context)
     const autoPlans = createPlanStore()
+
+    // The quota is a provider call, so one read serves every delegation for a
+    // minute. A missing quota simply leaves the daily cap in charge.
+    let quotaCache: { at: number; remaining?: number } = { at: 0 }
+    async function quotaHeadroom(): Promise<number | undefined> {
+      if (Date.now() - quotaCache.at < 60_000) return quotaCache.remaining
+
+      try {
+        const snapshots = await readQuotas(context, undefined, AbortSignal.timeout(5000))
+        const values = snapshots.flatMap((snapshot) =>
+          snapshot.windows.map((window) => window.percentRemaining),
+        )
+        quotaCache = {
+          at: Date.now(),
+          remaining: values.length > 0 ? Math.min(...values) : undefined,
+        }
+      } catch {
+        quotaCache = { at: Date.now(), remaining: undefined }
+      }
+
+      return quotaCache.remaining
+    }
+
     const autoTools = startAutoTools(context, [
       planTool(context, autoPlans),
       delegateTool(context, {
@@ -47,6 +71,17 @@ export default Plugin.define({
         worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
         commit: worktreeCommitter(processRunner()),
         trace: (span) => autoTrace.span(span),
+        budget: async () =>
+          budgetDecision(
+            {
+              mode: autoPolicy.budgetMode,
+              turn: autoPolicy.budgetTurn,
+              day: autoPolicy.budgetDay,
+            },
+            { spentToday: autoPolicy.spentToday, quotaRemaining: await quotaHeadroom() },
+          ),
+        estimateFor: (role, files) =>
+          estimateTaskCost(autoAgents.team().get(`auto-${role}`), { files }),
       }),
       integrateTool(context, { trace: (span) => autoTrace.span(span) }),
     ])

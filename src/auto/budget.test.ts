@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { budgetDecision, canAfford, createBudgetTracker } from "./budget"
+import { budgetDecision, canAfford, createBudgetTracker, estimateTaskCost } from "./budget"
 
 const limits = { mode: "auto" as const, turn: 2, day: 10 }
 
@@ -67,6 +67,24 @@ describe("budget decision", () => {
     const decision = budgetDecision(limits, { spentToday: 9 })
     expect(canAfford(decision, 1)).toBe(true)
     expect(canAfford(decision, 1.5)).toBe(false)
+  })
+})
+
+describe("task cost estimate", () => {
+  const prices = [{ input: 3, output: 6, cache: { read: 0.3, write: 0.6 } }]
+
+  it("is zero without a model or with a free one", () => {
+    expect(estimateTaskCost(undefined)).toBe(0)
+    expect(
+      estimateTaskCost({ prices: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] }),
+    ).toBe(0)
+  })
+
+  it("grows with the brief and the files", () => {
+    const base = estimateTaskCost({ prices })
+    expect(base).toBeCloseTo((20_000 * 3 + 2_000 * 6) / 1_000_000)
+    expect(estimateTaskCost({ prices }, { files: 5 })).toBeGreaterThan(base)
+    expect(estimateTaskCost({ prices }, { inputTokens: 100_000 })).toBeGreaterThan(base)
   })
 })
 
