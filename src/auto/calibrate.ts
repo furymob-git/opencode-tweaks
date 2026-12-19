@@ -231,13 +231,26 @@ export async function runCalibration(ops: CalibrationOps): Promise<CalibrationRe
   let calls = 0
 
   for (const model of free) {
+    let broken = false
     for (const task of tasks) {
       calls++
-      const answer = await ops.ask(model, task.prompt)
+      let answer: string
+      try {
+        answer = await ops.ask(model, task.prompt)
+      } catch {
+        // A rate-limited or unavailable model is not a quality signal: it is
+        // dropped from the ranking instead of being scored as wrong.
+        broken = true
+        break
+      }
       ops.onAnswer?.(model, task, answer)
       answers.push({ taskID: task.id, model: modelRef(model), answer })
       const current = priors.get(modelRef(model))
       if (current) priors.set(modelRef(model), anchor(current, checkTask(task, answer)))
+    }
+    if (broken) {
+      skipped.push(modelRef(model))
+      priors.delete(modelRef(model))
     }
   }
 
