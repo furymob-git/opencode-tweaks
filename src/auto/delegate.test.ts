@@ -252,6 +252,52 @@ describe("delegating a task", () => {
     expect(test.removedWorktrees).toEqual([])
   })
 
+  it("isolates a writer only when another writer already runs", async () => {
+    const test = harness({})
+    const activeWriters = { value: 1 }
+    const seen: Array<{ parallel: boolean; active: number }> = []
+
+    await delegateTask(
+      test.context,
+      {
+        ...options,
+        activeWriters,
+        worktreeFor: (_role, parallel) => {
+          seen.push({ parallel, active: activeWriters.value })
+          return false
+        },
+      },
+      "caller",
+      { role: "worker", brief: "edit", files: [], verify: [] },
+    )
+
+    expect(seen).toEqual([{ parallel: true, active: 2 }])
+    expect(activeWriters.value).toBe(1)
+  })
+
+  it("never isolates a reader and never counts it as a writer", async () => {
+    const test = harness({})
+    const activeWriters = { value: 1 }
+    const seen: boolean[] = []
+
+    await delegateTask(
+      test.context,
+      {
+        ...options,
+        activeWriters,
+        worktreeFor: (_role, parallel) => {
+          seen.push(parallel)
+          return false
+        },
+      },
+      "caller",
+      { role: "scout", brief: "map", files: [], verify: [] },
+    )
+
+    expect(seen).toEqual([false])
+    expect(activeWriters.value).toBe(1)
+  })
+
   it("removes the worktree without force when the task fails", async () => {
     const test = harness({
       wait: async () => {

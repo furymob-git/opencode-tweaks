@@ -139,6 +139,8 @@ export default Plugin.define({
       return quotaCache.remaining
     }
 
+    // Writers in flight: worktree isolation only matters when they overlap.
+    const activeWriters = { value: 0 }
     const autoTools = startAutoTools(context, [
       planTool(context, autoPlans),
       delegateTool(context, {
@@ -147,7 +149,8 @@ export default Plugin.define({
           const model = autoAgents.team().get(`auto-${role}`)
           return model ? { providerID: model.providerID, id: model.id } : undefined
         },
-        worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
+        worktreeFor: (role, parallel) => wantWorktree(autoPolicy.worktrees, role, parallel),
+        activeWriters,
         commit: worktreeCommitter(processRunner()),
         ladderFor: (role) => {
           const definition = AUTO_AGENTS.find((entry) => entry.id === `auto-${role}`)

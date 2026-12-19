@@ -72,13 +72,14 @@ export function defaultPolicy(): AutoPolicy {
 }
 
 /**
- * Whether a role gets its own worktree. In auto only writers are isolated:
- * readers share the workspace and cost nothing extra.
+ * Whether a role gets its own worktree. In auto a writer is isolated only
+ * when another writer already runs: a lone edit in the workspace needs no
+ * checkout and no merge. Readers are never isolated.
  */
-export function wantWorktree(setting: WorktreeSetting, role: string): boolean {
+export function wantWorktree(setting: WorktreeSetting, role: string, parallel = false): boolean {
   if (setting === "always") return true
   if (setting === "off") return false
-  return role === "worker" || role === "integrator"
+  return parallel && (role === "worker" || role === "integrator")
 }
 
 function booleanValue(value: unknown, fallback: boolean): boolean {
