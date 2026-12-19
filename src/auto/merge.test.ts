@@ -93,9 +93,11 @@ describe("merge queue", () => {
     expect(report.failed).toBeUndefined()
     expect(test.calls).toEqual([
       "preview:a",
+      "rebase:a",
       "verify:a",
       "integrate:a",
       "preview:b",
+      "rebase:b",
       "verify:b",
       "integrate:b",
     ])
@@ -133,7 +135,7 @@ describe("merge queue", () => {
 
     await runMergeQueue(test.ops, [candidate("a", ["package-lock.json"])])
 
-    expect(test.calls).toEqual(["preview:a", "regenerate:a", "verify:a", "integrate:a"])
+    expect(test.calls).toEqual(["preview:a", "rebase:a", "regenerate:a", "verify:a", "integrate:a"])
   })
 
   it("stops on a failed check without integrating", async () => {

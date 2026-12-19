@@ -76,7 +76,7 @@ describe("auto tools", () => {
           },
         },
       },
-      tool,
+      [tool],
     )
 
     await tools.apply(true)
