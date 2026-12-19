@@ -11,7 +11,9 @@ import {
   readTeam,
   roleOf,
   shortModel,
+  spinnerFrame,
   teamFamily,
+  teamGroups,
   teamRoster,
   teamRows,
   teamSummary,
@@ -71,6 +73,27 @@ export function TeamPanel(props: {
   const header = createMemo(() => teamSummary(nodes(), now()))
   const agents = createMemo(() => props.context.data.location.agent.list() ?? [])
   const roster = createMemo(() => teamRoster(agents()))
+  const groups = createMemo(() => teamGroups(rows()))
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set<string>())
+  const [spin, setSpin] = createSignal(0)
+  const anyRunning = createMemo(() => rows().some((row) => row.status === "running"))
+
+  // The spinner only ticks while something runs; the elapsed clock stays at 1s.
+  createEffect(() => {
+    if (!anyRunning()) return
+    const timer = setInterval(() => setSpin((value) => value + 1), 110)
+    onCleanup(() => clearInterval(timer))
+  })
+
+  const isOpen = (id: string) => expanded().has(id)
+  const toggleGroup = (id: string) =>
+    setExpanded((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const marker = (running: boolean) => (running ? spinnerFrame(spin()) : "○")
   // The panel shows before the first message: the composer's live selection
   // already says whether the user sits on Auto.
   const autoActive = createMemo(() => {
@@ -96,13 +119,13 @@ export function TeamPanel(props: {
   return (
     <Show when={enabled() && (autoActive() || rows().length > 0)}>
       <box flexDirection="column">
-        <box flexDirection="row" onMouseUp={() => setCollapsed((value) => !value)}>
+        <box flexDirection="row" gap={1} onMouseUp={() => setCollapsed((value) => !value)}>
           <text attributes={TextAttributes.BOLD} fg={theme().text.base}>
             {collapsed() ? "▶" : "▼"} Agents
           </text>
           <Show when={rows().length > 0}>
-            <text fg={theme().text.muted}>
-              {` · ${header().running} running · ${header().idle} done · ${header().elapsed}`}
+            <text fg={theme().text.muted} wrapMode="none">
+              {`· ${header().elapsed}`}
             </text>
           </Show>
         </box>
@@ -126,33 +149,57 @@ export function TeamPanel(props: {
               </box>
             }
           >
-            <For each={rows().slice(0, 8)}>
-              {(row) => (
-                <box
-                  flexDirection="row"
-                  gap={1}
-                  onMouseUp={() => props.view.open(row.id)}
-                  onMouseDown={() => props.view.select(row.id)}
-                >
-                  <text
-                    fg={
-                      row.status === "running"
-                        ? theme().text.feedback.info.base
-                        : theme().text.muted
-                    }
-                  >
-                    {row.status === "running" ? "●" : "○"}
-                  </text>
-                  <text fg={theme().text.base}>
-                    {`${"  ".repeat(Math.max(0, row.depth - 1))}${roleOf(row.agent)}`}
-                  </text>
-                  <text fg={theme().text.muted}>{shortModel(row.model)}</text>
+            <For each={groups()}>
+              {(group) => (
+                <box flexDirection="column">
+                  <box flexDirection="row" gap={1} onMouseUp={() => toggleGroup(group.id)}>
+                    <text
+                      fg={group.running > 0 ? theme().text.feedback.info.base : theme().text.muted}
+                    >
+                      {marker(group.running > 0)}
+                    </text>
+                    <text fg={theme().text.base}>{group.role}</text>
+                    <Show when={group.rows.length > 1}>
+                      <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
+                    </Show>
+                    <text fg={theme().text.muted}>
+                      {group.model ? shortModel(group.model) : group.models > 1 ? "mixed" : "-"}
+                    </text>
+                    <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
+                  </box>
+                  <Show when={isOpen(group.id)}>
+                    <For each={group.rows.slice(0, 8)}>
+                      {(row) => (
+                        <box
+                          paddingLeft={2}
+                          flexDirection="row"
+                          gap={1}
+                          onMouseUp={() => props.view.open(row.id)}
+                          onMouseDown={() => props.view.select(row.id)}
+                        >
+                          <text
+                            fg={
+                              row.status === "running"
+                                ? theme().text.feedback.info.base
+                                : theme().text.muted
+                            }
+                          >
+                            {marker(row.status === "running")}
+                          </text>
+                          <text fg={theme().text.base}>{shortModel(row.model)}</text>
+                          <text fg={theme().text.muted}>{row.id.slice(-6)}</text>
+                        </box>
+                      )}
+                    </For>
+                    <Show when={group.rows.length > 8}>
+                      <box paddingLeft={2}>
+                        <text fg={theme().text.muted}>{`… ${group.rows.length - 8} more`}</text>
+                      </box>
+                    </Show>
+                  </Show>
                 </box>
               )}
             </For>
-            <Show when={rows().length > 8}>
-              <text fg={theme().text.muted}>{`… ${rows().length - 8} more`}</text>
-            </Show>
           </Show>
         </Show>
       </box>
