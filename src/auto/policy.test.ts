@@ -24,7 +24,6 @@ describe("auto policy", () => {
       benchmarkDays: 7,
       benchmarkSources: {},
       routingWeights: {},
-      contextClamp: 200_000,
       variantRouting: true,
       modelSpeed: {},
     })
@@ -71,7 +70,6 @@ describe("auto policy", () => {
       benchmarkDays: 7,
       benchmarkSources: {},
       routingWeights: {},
-      contextClamp: 200_000,
       variantRouting: true,
       modelSpeed: {},
     })
@@ -110,7 +108,6 @@ describe("auto policy", () => {
       benchmarkDays: 7,
       benchmarkSources: {},
       routingWeights: {},
-      contextClamp: 200_000,
       variantRouting: true,
       modelSpeed: {},
     } as const
@@ -149,7 +146,6 @@ describe("auto policy", () => {
       benchmarkDays: 30,
       benchmarkSources: { aider: false },
       routingWeights: { capability: 8, bogus: 2 },
-      contextClamp: 1_000_000,
       variantRouting: false,
       modelSpeed: { "p/m": 42, bad: -1 },
     })
@@ -158,7 +154,6 @@ describe("auto policy", () => {
     expect(next.benchmarkDays).toBe(30)
     expect(next.benchmarkSources).toEqual({ aider: false })
     expect(next.routingWeights).toEqual({ capability: 8, bogus: 2 })
-    expect(next.contextClamp).toBe(1_000_000)
     expect(next.variantRouting).toBe(false)
     expect(next.modelSpeed).toEqual({ "p/m": 42 })
   })
@@ -168,13 +163,11 @@ describe("auto policy", () => {
     const next = applyPolicy(current, {
       benchmarks: "sometimes",
       benchmarkDays: 2,
-      contextClamp: 10,
       modelSpeed: "fast",
     })
 
     expect(next.benchmarks).toBe("auto")
     expect(next.benchmarkDays).toBe(7)
-    expect(next.contextClamp).toBe(200_000)
     expect(next.modelSpeed).toEqual({})
   })
 

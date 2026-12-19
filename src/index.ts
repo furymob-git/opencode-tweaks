@@ -64,7 +64,6 @@ export default Plugin.define({
         : {}),
       speed: autoPolicy.modelSpeed,
       weights: weightsFromList(autoPolicy.routingWeights),
-      contextClamp: autoPolicy.contextClamp,
       variantRouting: autoPolicy.variantRouting,
     })
 

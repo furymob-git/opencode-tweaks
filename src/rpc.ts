@@ -145,7 +145,6 @@ export const Auto = Rpc.define({
           benchmarkDays: { type: "number" },
           benchmarkSources: { type: "object", additionalProperties: { type: "boolean" } },
           routingWeights: { type: "object", additionalProperties: { type: "number" } },
-          contextClamp: { type: "number" },
           variantRouting: { type: "boolean" },
           modelSpeed: { type: "object", additionalProperties: { type: "number" } },
         },

@@ -31,10 +31,20 @@ export const DEFAULT_ROUTING_WEIGHTS: RoutingWeights = {
   variant: 0.5,
 }
 
-/** Context past this many tokens stops earning points. */
-export const DEFAULT_CONTEXT_CLAMP = 200_000
+/**
+ * The context at which the curve reaches full value. Grounded in the catalog:
+ * the median model offers 1M and the 25th percentile 256k, while an Auto task
+ * rarely needs more than a few hundred thousand tokens, so 300k is where a
+ * window stops being a constraint.
+ */
+export const CONTEXT_CENTER = 300_000
 
-export const CONTEXT_CLAMPS = [32_000, 128_000, 200_000, 400_000, 1_000_000] as const
+/** Left-side spread in log space: half the center is ~0.57, a tenth ~0.02. */
+const CONTEXT_SPREAD = 0.65
+/** Right-side bonus at saturation: a huge window is better, but not twice. */
+const CONTEXT_BONUS = 0.6
+/** Right-side slope in log space; smaller decays the bonus faster. */
+const CONTEXT_SLOPE = 1.1
 
 /** Reads the weights from a list setting, keeping defaults for missing entries. */
 export function weightsFromList(value: ListValue): RoutingWeights {
@@ -49,13 +59,22 @@ export function weightsFromList(value: ListValue): RoutingWeights {
 }
 
 /**
- * 0..1 context fit. Logarithmic, so 32k to 128k is a real gain and 1M to 4M is
- * almost none, and clamped: past the clamp a giant window earns nothing more.
+ * Context utility, two-sided around a center:
+ * - below it, an exponential in log space: 50k is a real handicap, 128k is
+ *   workable, 200k nearly there;
+ * - above it, the same exponential inverted: 500k earns a little, 1M a bit
+ *   more, and 4M saturates near 1.55 instead of dominating.
+ *
+ * The center defaults to the general comfort point and is lowered for roles
+ * that keep their own context small, raised for read-heavy ones.
  */
-export function contextScore(context: number, clamp = DEFAULT_CONTEXT_CLAMP): number {
-  const scale = 8192
-  const top = Math.log2(1 + Math.max(scale, clamp) / scale)
-  return Math.min(1, Math.log2(1 + Math.max(0, context) / scale) / top)
+export function contextScore(context: number, center = CONTEXT_CENTER): number {
+  if (!(context > 0)) return 0
+  const ratio = context / Math.max(1, center)
+  if (ratio <= 1) {
+    return Math.exp(-(Math.log(ratio) ** 2) / (2 * CONTEXT_SPREAD ** 2))
+  }
+  return 1 + CONTEXT_BONUS * (1 - Math.exp(-Math.log(ratio) / CONTEXT_SLOPE))
 }
 
 /** 0..1 benchmarked capability for a need, or a neutral 0.5 with no evidence. */

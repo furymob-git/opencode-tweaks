@@ -164,17 +164,6 @@ export const autoTweak = defineTweak({
       default: 7,
     },
     {
-      id: "contextClamp",
-      title: "Context clamp",
-      description:
-        "Context past this size stops earning points. A 4M window is not four times more useful than 1M, so the score saturates.",
-      category: "Routing",
-      kind: "select",
-      values: [32000, 128000, 200000, 400000, 1000000],
-      labels: ["32k", "128k", "200k", "400k", "1M"],
-      default: 200000,
-    },
-    {
       id: "variantRouting",
       title: "Variant routing",
       description:

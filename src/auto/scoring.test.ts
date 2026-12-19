@@ -3,7 +3,6 @@ import type { ModelProfile } from "./bench/types"
 import {
   capabilityScore,
   contextScore,
-  DEFAULT_CONTEXT_CLAMP,
   DEFAULT_ROUTING_WEIGHTS,
   desiredEffort,
   effortRank,
@@ -32,16 +31,25 @@ function profile(skills: Record<string, { value: number; confidence?: number }>)
 }
 
 describe("routing scores", () => {
-  it("saturates context at the clamp", () => {
-    expect(contextScore(32_000)).toBeLessThan(contextScore(128_000))
+  it("values context on both sides of the center", () => {
+    expect(contextScore(50_000)).toBeLessThan(contextScore(128_000))
     expect(contextScore(128_000)).toBeLessThan(contextScore(200_000))
-    expect(contextScore(200_000, DEFAULT_CONTEXT_CLAMP)).toBeCloseTo(1, 5)
-    expect(contextScore(4_000_000, DEFAULT_CONTEXT_CLAMP)).toBeCloseTo(1, 5)
-    // Raising the clamp lowers a given window's share: it is now further from
-    // the ceiling, which is exactly the point of clamping.
-    expect(contextScore(128_000, 1_000_000)).toBeLessThan(
-      contextScore(128_000, DEFAULT_CONTEXT_CLAMP),
-    )
+    expect(contextScore(200_000)).toBeLessThan(contextScore(300_000))
+    expect(contextScore(300_000)).toBeCloseTo(1, 5)
+
+    // More is still better past the center, but with heavy diminishing returns.
+    expect(contextScore(500_000)).toBeGreaterThan(1)
+    expect(contextScore(1_000_000)).toBeGreaterThan(contextScore(500_000))
+    expect(contextScore(4_000_000)).toBeGreaterThan(contextScore(1_000_000))
+    expect(contextScore(4_000_000)).toBeLessThan(1.7)
+    expect(contextScore(0)).toBe(0)
+  })
+
+  it("centers the curve on the role's comfort point", () => {
+    // A read-heavy role gets less value from a small window than a light one.
+    expect(contextScore(128_000, 400_000)).toBeLessThan(contextScore(128_000, 200_000))
+    expect(contextScore(400_000, 400_000)).toBeCloseTo(1, 5)
+    expect(contextScore(1_000_000, 400_000)).toBeLessThan(contextScore(1_000_000, 300_000))
   })
 
   it("reads weights from the list setting and ignores bad entries", () => {

@@ -179,16 +179,18 @@ describe("benchmark-aware choice", () => {
     ["paid-provider/huge", profile(0.5)],
   ])
 
-  it("prefers benchmarked capability when context is clamped", () => {
+  it("prefers benchmarked capability when it clearly leads", () => {
     const chosen = pickModel(
       pool,
       { tools: true, skills: { coding: 1 } },
       {
         profile: "balanced",
         scoring: {
-          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 1, context: 5, cost: 0 },
-          contextClamp: 200_000,
-          profiles,
+          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 5, context: 1, cost: 0 },
+          profiles: new Map([
+            ["paid-provider/smart", profile(0.9)],
+            ["paid-provider/huge", profile(0.1)],
+          ]),
           now: 0,
         },
       },
@@ -196,15 +198,14 @@ describe("benchmark-aware choice", () => {
     expect(chosen?.id).toBe("smart")
   })
 
-  it("lets a 4M window win once the clamp is raised", () => {
+  it("still lets a huge window win when context dominates", () => {
     const chosen = pickModel(
       pool,
       { tools: true, skills: { coding: 1 } },
       {
         profile: "balanced",
         scoring: {
-          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 1, context: 5, cost: 0 },
-          contextClamp: 4_000_000,
+          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 0.1, context: 10, cost: 0 },
           profiles,
           now: 0,
         },
