@@ -1,4 +1,4 @@
-import { createResolver, type IdentityModel, type Resolver } from "./identity"
+import { createResolver, type IdentityMatch, type IdentityModel, type Resolver } from "./identity"
 import {
   type BenchScore,
   type BenchSourceId,
@@ -99,15 +99,12 @@ export function aggregateScores(
   const names = new Map(catalog.map((model) => [model.ref, model.name]))
 
   // Resolve once per raw name; a source repeats the same system many times.
-  // A name served by several providers maps to every catalog copy.
-  const matches = new Map<string, readonly string[]>()
+  // A name served by several providers maps to every catalog copy, and the
+  // match confidence weights the evidence: an exact name counts fully, a
+  // fuzzy one proportionally less.
+  const matches = new Map<string, readonly IdentityMatch[]>()
   for (const entry of scores) {
-    if (!matches.has(entry.system)) {
-      matches.set(
-        entry.system,
-        resolve.all(entry.system).map((match) => match.ref),
-      )
-    }
+    if (!matches.has(entry.system)) matches.set(entry.system, resolve.all(entry.system))
   }
 
   // Percentiles are computed on the raw source entries, before a name fans
@@ -148,15 +145,15 @@ export function aggregateScores(
         recency(entry.date, now) *
         groupWeight
 
-      for (const ref of refs) {
-        const list = observations.get(`${ref}\u0000${entry.skill}`) ?? []
+      for (const match of refs) {
+        const list = observations.get(`${match.ref}\u0000${entry.skill}`) ?? []
         list.push({
           value,
-          weight,
+          weight: weight * match.confidence,
           evidence: `${entry.benchmark} ${entry.scale === "elo" ? Math.round(entry.value) : Math.round(entry.value * 10) / 10}`,
           source: entry.source,
         })
-        observations.set(`${ref}\u0000${entry.skill}`, list)
+        observations.set(`${match.ref}\u0000${entry.skill}`, list)
       }
     }
   }
@@ -220,8 +217,9 @@ export function aggregateScores(
 
   profiles.sort((a, b) => b.overall - a.overall || a.model.localeCompare(b.model))
 
-  const resolved = new Set([...matches.values()].flat()).size
-  const unresolved = [...matches.values()].filter((refs) => refs.length === 0).length
+  const resolved = new Set([...matches.values()].flatMap((list) => list.map((match) => match.ref)))
+    .size
+  const unresolved = [...matches.values()].filter((list) => list.length === 0).length
 
   return { profiles, resolved, unresolved }
 }
