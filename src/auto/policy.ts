@@ -22,9 +22,6 @@ export interface AutoPolicy {
   readonly toolOutputTokens: number
   readonly trace: boolean
   readonly traceDays: number
-  readonly budgetMode: "auto" | "none" | "turn" | "day"
-  readonly budgetTurn: number
-  readonly budgetDay: number
   /** Today's spend, sent by the TUI's spend report. */
   readonly spentToday: number
   /** Per-model toggles; an entry at `false` is excluded from the pool. */
@@ -47,9 +44,6 @@ export function defaultPolicy(): AutoPolicy {
     toolOutputTokens: 4000,
     trace: true,
     traceDays: 7,
-    budgetMode: "auto",
-    budgetTurn: 2,
-    budgetDay: 10,
     spentToday: 0,
     modelPool: {},
     providers: {},
@@ -119,9 +113,6 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     toolOutputTokens: tokensValue(value.toolOutputTokens, current.toolOutputTokens),
     trace: booleanValue(value.trace, current.trace),
     traceDays: daysValue(value.traceDays, current.traceDays),
-    budgetMode: budgetModeValue(value.budgetMode, current.budgetMode),
-    budgetTurn: moneyValue(value.budgetTurn, current.budgetTurn),
-    budgetDay: moneyValue(value.budgetDay, current.budgetDay),
     spentToday: moneyValue(value.spentToday, current.spentToday),
     modelPool: listValue(value.modelPool, current.modelPool),
     providers: listValue(value.providers, current.providers),
@@ -136,15 +127,6 @@ function listValue(value: unknown, fallback: ListValue): ListValue {
       typeof entry === "boolean" || typeof entry === "number" || typeof entry === "string",
   )
   return valid ? (value as ListValue) : fallback
-}
-
-function budgetModeValue(
-  value: unknown,
-  fallback: AutoPolicy["budgetMode"],
-): AutoPolicy["budgetMode"] {
-  return value === "auto" || value === "none" || value === "turn" || value === "day"
-    ? value
-    : fallback
 }
 
 function moneyValue(value: unknown, fallback: number): number {

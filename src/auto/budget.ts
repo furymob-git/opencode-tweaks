@@ -1,7 +1,5 @@
 import { type ModelPrice, priceFor } from "../usage/cost"
 
-export type BudgetMode = "auto" | "none" | "turn" | "day"
-
 /**
  * A conservative cost estimate for one delegated task, from the model's list
  * price. It assumes a full brief plus a few file excerpts and a short report.
@@ -25,13 +23,11 @@ export function estimateTaskCost(
   return (inputTokens * price.input + outputTokens * price.output) / 1_000_000
 }
 
-export interface BudgetLimits {
-  readonly mode: BudgetMode
-  /** Dollars allowed for one turn. */
-  readonly turn: number
-  /** Dollars allowed for one day. */
-  readonly day: number
-}
+/** Percent of the quota Auto never spends, so a turn cannot end rate-limited. */
+export const QUOTA_RESERVE = 5
+
+/** Dollars one turn may assume when no quota source can price it. */
+export const DEFAULT_TURN_CAP = 2
 
 export interface BudgetFacts {
   /** Already spent today across sessions, from the spend report. */
@@ -45,8 +41,7 @@ export interface BudgetFacts {
 export interface BudgetDecision {
   /** Dollars this turn may still spend. */
   readonly cap: number
-  readonly remainingToday: number
-  /** How much the quota throttles the daily budget, 0-1. */
+  /** How much the quota throttles the budget, 0-1. */
   readonly quotaFactor: number
   readonly reason?: string
 }
@@ -56,49 +51,36 @@ function finite(value: number | undefined, fallback: number): number {
 }
 
 /**
- * What a turn may still spend. Auto is the only mode that throttles the daily
- * budget by the remaining quota: a provider at 20% leaves 20% of the day's cap.
+ * What a turn may still spend, derived from the quota the provider reports.
+ * The dollar value of the remaining quota is estimated from today's spend and
+ * how much of the window it consumed: at a constant price, the remaining
+ * value is `spent * left / used`. Without quota data, a small default cap
+ * keeps a paid provider bounded instead of running open.
  */
-export function budgetDecision(limits: BudgetLimits, facts: BudgetFacts): BudgetDecision {
-  if (limits.mode === "none") {
-    return {
-      cap: Number.POSITIVE_INFINITY,
-      remainingToday: Number.POSITIVE_INFINITY,
-      quotaFactor: 1,
-    }
-  }
-
-  const day = finite(limits.day, 0)
+export function budgetDecision(facts: BudgetFacts): BudgetDecision {
   const spentToday = finite(facts.spentToday, 0)
   const spentTurn = finite(facts.spentTurn, 0)
-  const remainingToday = Math.max(0, day - spentToday)
-  const quotaFactor =
-    facts.quotaRemaining === undefined ? 1 : Math.min(1, Math.max(0, facts.quotaRemaining / 100))
 
-  let cap: number
-  switch (limits.mode) {
-    case "turn":
-      cap = finite(limits.turn, 0)
-      break
-    case "day":
-      cap = remainingToday
-      break
-    default:
-      cap = Math.min(remainingToday, day * quotaFactor)
-      break
+  if (facts.quotaRemaining === undefined) {
+    const cap = Math.max(0, DEFAULT_TURN_CAP - spentTurn)
+    return { cap, quotaFactor: 1, ...(cap > 0 ? {} : { reason: "turn budget exhausted" }) }
   }
 
-  const left = Math.max(0, cap - spentTurn)
-  const reason =
-    left > 0
-      ? undefined
-      : remainingToday <= 0
-        ? "daily budget exhausted"
-        : quotaFactor < 1
-          ? "quota headroom is used up"
-          : "turn budget exhausted"
+  const left = Math.max(0, Math.min(100, facts.quotaRemaining))
+  const quotaFactor = left / 100
+  if (left <= QUOTA_RESERVE) {
+    return { cap: 0, quotaFactor, reason: "quota headroom is used up" }
+  }
 
-  return { cap: left, remainingToday, quotaFactor, ...(reason ? { reason } : {}) }
+  const used = 100 - left
+  const estimate = spentToday > 0 && used > 0 ? (spentToday * left) / used : undefined
+  const cap = Math.max(0, (estimate ?? DEFAULT_TURN_CAP) - spentTurn)
+
+  return {
+    cap,
+    quotaFactor,
+    ...(cap > 0 ? {} : { reason: "quota budget estimate exhausted" }),
+  }
 }
 
 /** Whether a planned cost fits in what is left. */
@@ -118,17 +100,14 @@ export interface BudgetTracker {
 }
 
 /**
- * Tracks one turn's spend against limits and facts read at call time. The
- * caller owns where the facts come from (spend report, quota service).
+ * Tracks one turn's spend against the facts read at call time. The caller owns
+ * where the facts come from (spend report, quota service).
  */
-export function createBudgetTracker(
-  limits: () => BudgetLimits,
-  facts: () => BudgetFacts,
-): BudgetTracker {
+export function createBudgetTracker(facts: () => BudgetFacts): BudgetTracker {
   let spent = 0
 
   function evaluate(): BudgetDecision {
-    return budgetDecision(limits(), { ...facts(), spentTurn: spent })
+    return budgetDecision({ ...facts(), spentTurn: spent })
   }
 
   return {

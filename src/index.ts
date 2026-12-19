@@ -100,14 +100,10 @@ export default Plugin.define({
         repairs: autoPolicy.repairs,
         trace: (span) => autoTrace.span(span),
         budget: async () =>
-          budgetDecision(
-            {
-              mode: autoPolicy.budgetMode,
-              turn: autoPolicy.budgetTurn,
-              day: autoPolicy.budgetDay,
-            },
-            { spentToday: autoPolicy.spentToday, quotaRemaining: await quotaHeadroom() },
-          ),
+          budgetDecision({
+            spentToday: autoPolicy.spentToday,
+            quotaRemaining: await quotaHeadroom(),
+          }),
         estimateFor: (role, files) =>
           estimateTaskCost(autoAgents.team().get(`auto-${role}`), { files }),
       }),
