@@ -166,7 +166,6 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       benchmarkDays: Number(setting("benchmarkDays")),
       benchmarkSources: toggles("benchmarkSources"),
       routingWeights: numbers("routingWeights"),
-      contextClamp: Number(setting("contextClamp")),
       variantRouting: setting("variantRouting") === true,
       modelSpeed: speeds(),
     }

@@ -1,6 +1,5 @@
 import type { ListValue } from "../tweaks/types"
 import { type AutoProfile, isAutoProfile } from "./models"
-import { DEFAULT_CONTEXT_CLAMP } from "./scoring"
 
 export type PlanFirst = "auto" | "always" | "never"
 export type ParallelSetting = "auto" | 1 | 2 | 3 | 4 | 5 | 6
@@ -39,8 +38,6 @@ export interface AutoPolicy {
   readonly benchmarkSources: ListValue
   /** Per-factor weights of the routing score. */
   readonly routingWeights: ListValue
-  /** Context past this many tokens stops earning points. */
-  readonly contextClamp: number
   /** Whether a role's effort variant follows its need. */
   readonly variantRouting: boolean
   /** Measured output speed per model, in tokens per second. */
@@ -69,7 +66,6 @@ export function defaultPolicy(): AutoPolicy {
     benchmarkDays: 7,
     benchmarkSources: {},
     routingWeights: {},
-    contextClamp: DEFAULT_CONTEXT_CLAMP,
     variantRouting: true,
     modelSpeed: {},
   }
@@ -150,7 +146,6 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     benchmarkDays: daysValue(value.benchmarkDays, current.benchmarkDays),
     benchmarkSources: listValue(value.benchmarkSources, current.benchmarkSources),
     routingWeights: listValue(value.routingWeights, current.routingWeights),
-    contextClamp: clampValue(value.contextClamp, current.contextClamp),
     variantRouting: booleanValue(value.variantRouting, current.variantRouting),
     modelSpeed: speedValue(value.modelSpeed, current.modelSpeed),
   }
@@ -158,11 +153,6 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
 
 function benchmarksValue(value: unknown, fallback: "auto" | "off"): "auto" | "off" {
   return value === "auto" || value === "off" ? value : fallback
-}
-
-function clampValue(value: unknown, fallback: number): number {
-  const number = typeof value === "number" ? value : Number(value)
-  return Number.isFinite(number) && number >= 8192 && number <= 2_000_000 ? number : fallback
 }
 
 function speedValue(

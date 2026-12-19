@@ -68,6 +68,8 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     need: {
       tools: true,
       context: 32_000,
+      // The conductor deliberately keeps its own context small.
+      contextTarget: 200_000,
       skills: { reasoning: 0.6, instruction: 0.5, agentic: 0.4, tools: 0.4 },
     },
     steps: 24,
@@ -85,6 +87,8 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     need: {
       tools: true,
       context: 64_000,
+      // Mapping a repository reads the most.
+      contextTarget: 400_000,
       skills: { agentic: 0.5, instruction: 0.5, tools: 0.5, coding: 0.2 },
     },
     steps: 12,
@@ -101,6 +105,8 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
       'You are the Auto planner. Given a goal and a context pack, return only strict JSON: {"goal":"...","size":"small|medium|large","needsPlan":true,"tasks":[{"id":"t1","title":"...","kind":"research|edit|verify|review","files":["src/a.ts"],"deps":[],"role":"worker","acceptance":"...","verify":["npm test -- a.test.ts"],"isolation":"worktree"}]}. Assign every file to one task, add dependencies when two tasks touch the same file, and keep only tasks that can be verified. No prose outside the JSON.',
     need: {
       context: 24_000,
+      // A planner reads a compact pack, not the repository.
+      contextTarget: 200_000,
       skills: { reasoning: 0.8, instruction: 0.6, knowledge: 0.4 },
     },
     steps: 4,
@@ -118,6 +124,8 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     need: {
       tools: true,
       context: 64_000,
+      // A worker holds a whole task: many files, diffs and test output.
+      contextTarget: 400_000,
       skills: { coding: 0.8, agentic: 0.6, tools: 0.5, instruction: 0.2 },
     },
     steps: 40,
@@ -135,6 +143,7 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     need: {
       tools: true,
       context: 64_000,
+      contextTarget: 300_000,
       skills: { reasoning: 0.7, coding: 0.6, instruction: 0.5 },
     },
     steps: 10,
@@ -152,6 +161,7 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     need: {
       tools: true,
       context: 48_000,
+      contextTarget: 300_000,
       skills: { coding: 0.6, agentic: 0.5, tools: 0.4, reasoning: 0.3 },
     },
     steps: 24,
@@ -208,7 +218,6 @@ export interface TeamRouting {
   readonly profiles?: ReadonlyMap<string, ModelProfile>
   readonly speed?: Readonly<Record<string, number>>
   readonly weights?: RoutingWeights
-  readonly contextClamp?: number
   readonly variantRouting?: boolean
   readonly now?: number
 }
@@ -237,7 +246,6 @@ export function resolveTeam(
         ...(routing.profiles === undefined ? {} : { profiles: routing.profiles }),
         ...(routing.speed === undefined ? {} : { speed: routing.speed }),
         ...(routing.weights === undefined ? {} : { weights: routing.weights }),
-        ...(routing.contextClamp === undefined ? {} : { contextClamp: routing.contextClamp }),
         ...(routing.now === undefined ? {} : { now: routing.now }),
       }
     : undefined

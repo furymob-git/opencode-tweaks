@@ -5,7 +5,6 @@ import {
   capabilityScore,
   pickVariant as chooseVariant,
   contextScore,
-  DEFAULT_CONTEXT_CLAMP,
   DEFAULT_ROUTING_WEIGHTS,
   freshnessScore,
   type RoutingWeights,
@@ -59,12 +58,13 @@ export interface ModelNeed {
   readonly variant?: string
   /** Benchmarked skills the role leans on, weighted 0..1. */
   readonly skills?: Partial<Record<Skill, number>>
+  /** Context a role is comfortable with; the utility curve centers on it. */
+  readonly contextTarget?: number
 }
 
 /** Benchmark data and weights that turn the picker cost-aware. */
 export interface ScoringOptions {
   readonly weights?: RoutingWeights
-  readonly contextClamp?: number
   readonly profiles?: ReadonlyMap<string, ModelProfile>
   /** Measured output speed per `provider/model`, in tokens per second. */
   readonly speed?: Readonly<Record<string, number>>
@@ -281,7 +281,6 @@ export function rankModels(
 
   const scoring = options.scoring
   const weights = scoring?.weights ?? DEFAULT_ROUTING_WEIGHTS
-  const clamp = scoring?.contextClamp ?? DEFAULT_CONTEXT_CLAMP
   const now = scoring?.now ?? Date.now()
   const scale = costScale(options.profile)
   const bestSpeed = Math.max(
@@ -312,7 +311,7 @@ export function rankModels(
     return weightedScore(
       {
         capability: capabilityScore(scoring.profiles?.get(modelKey(model)), need.skills),
-        context: contextScore(model.context, clamp),
+        context: contextScore(model.context, need.contextTarget),
         cost,
         speed: speedScore(scoring.speed?.[modelKey(model)], bestSpeed),
         reasoning: model.reasoning ? 1 : 0,
