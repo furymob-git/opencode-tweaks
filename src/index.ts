@@ -5,6 +5,7 @@ import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
 import { createPlanStore, planTool } from "./auto/plan-tool"
 import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
+import { startAutoPruning } from "./auto/prune"
 import { startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
 import type { PortableTransfer } from "./portable/format"
@@ -40,6 +41,13 @@ export default Plugin.define({
       integrateTool(context),
     ])
     let autoPolicy = defaultPolicy()
+
+    // Large tool outputs of Auto sessions are trimmed; every other session
+    // keeps its full output.
+    const autoPruning = await startAutoPruning(context, {
+      enabled: () => autoPolicy.pruning,
+      maxTokens: () => autoPolicy.toolOutputTokens,
+    })
 
     // A finished subagent of an Auto turn leaves the history; the root and
     // every other session stay exactly where they are.
@@ -198,6 +206,7 @@ export default Plugin.define({
       await portableRegistration.dispose()
       await auto.dispose()
       await autoHistory?.dispose()
+      await autoPruning.dispose()
       await autoTools.dispose()
       await autoAgents.dispose()
       await quota.dispose()
