@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   checkoutRoot,
   cleanupWorktree,
+  isGitWorkspace,
   linkNodeModules,
   prepareWorktree,
   unlinkNodeModules,
@@ -12,6 +13,20 @@ import {
   worktreeID,
   worktreePath,
 } from "./worktree"
+
+describe("git workspace detection", () => {
+  const flat = (path: string) => path.replaceAll("\\", "/")
+
+  it("finds a checkout above the directory", () => {
+    const exists = (path: string) => flat(path) === "C:/repo/.git"
+    expect(isGitWorkspace("C:/repo/src/lab", exists)).toBe(true)
+    expect(isGitWorkspace("C:/other", exists)).toBe(false)
+  })
+
+  it("accepts a .git file, as a linked worktree has", () => {
+    expect(isGitWorkspace("C:/wt", (path) => flat(path) === "C:/wt/.git")).toBe(true)
+  })
+})
 
 function harness(options: { removeFails?: boolean } = {}) {
   const created: unknown[] = []

@@ -1,6 +1,25 @@
 import { existsSync, lstatSync, readdirSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
+/**
+ * Whether a directory sits inside a git checkout. A linked worktree has a
+ * `.git` file instead of a directory, so mere existence is the test. Walking
+ * up covers a conductor started in a subdirectory.
+ */
+export function isGitWorkspace(
+  directory: string,
+  exists: (path: string) => boolean = existsSync,
+): boolean {
+  let current = directory.replace(/[\\/]+$/, "")
+  for (let depth = 0; depth < 64; depth++) {
+    if (exists(join(current, ".git"))) return true
+    const parent = dirname(current)
+    if (parent === current) return false
+    current = parent
+  }
+  return false
+}
+
 /** The worktree calls Auto uses, declared structurally. */
 export interface WorktreeContext {
   readonly worktree: {
