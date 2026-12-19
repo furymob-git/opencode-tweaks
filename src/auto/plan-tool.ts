@@ -53,6 +53,7 @@ export const PLAN_INPUT = {
           acceptance: { type: "string" },
           verify: { type: "array", items: { type: "string" } },
           isolation: { type: "string", enum: ["readonly", "worktree"] },
+          effort: { type: "number" },
         },
         required: ["title"],
         additionalProperties: false,
@@ -82,6 +83,7 @@ export function describeGraph(graph: TaskGraph): unknown {
       files: task.files,
       deps: task.deps,
       isolation: task.isolation,
+      ...(task.effort === undefined ? {} : { effort: task.effort }),
     })),
     waves: waves.map((wave, index) => ({
       index,

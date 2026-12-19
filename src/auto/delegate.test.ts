@@ -104,6 +104,13 @@ describe("delegate input", () => {
     expect(parseDelegateInput({ role: "worker" })).toBeUndefined()
   })
 
+  it("clamps a task effort and ignores anything else", () => {
+    expect(parseDelegateInput({ brief: "x", effort: 9 })).toMatchObject({ effort: 5 })
+    expect(parseDelegateInput({ brief: "x", effort: -2 })).toMatchObject({ effort: 0 })
+    expect(parseDelegateInput({ brief: "x", effort: 2.4 })).toMatchObject({ effort: 2 })
+    expect(parseDelegateInput({ brief: "x", effort: "high" })).not.toHaveProperty("effort")
+  })
+
   it("keeps only string lists", () => {
     expect(
       parseDelegateInput({ brief: "x", files: ["a.ts", 3, ""], verify: ["npm test", null] }),
@@ -186,6 +193,31 @@ describe("delegating a task", () => {
       status: "done",
       data: { status: "done", summary: "ok" },
     })
+  })
+
+  it("passes the task effort to the model router, or the role's own", async () => {
+    const test = harness({})
+    const seen: Array<number | undefined> = []
+    const modelFor = (_role: string, effort?: number) => {
+      seen.push(effort)
+      return { providerID: "p", id: "m" }
+    }
+
+    await delegateTask(test.context, { ...options, modelFor }, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+      effort: 4,
+    })
+    await delegateTask(test.context, { ...options, modelFor, effortFor: () => 1 }, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+    })
+
+    expect(seen).toEqual([4, 1])
   })
 
   it("refuses a caller that is not the Auto conductor", async () => {
@@ -520,6 +552,38 @@ describe("escalation and best-of-N", () => {
       models: ["p/weak", "p/mid"],
     })
     expect((test.prompts[1] as { text: string }).text).toContain("Attempt 1 failed: tests failed")
+  })
+
+  it("raises the effort variant on a retry", async () => {
+    const test = harness({
+      messages: report,
+      wait: async (_session, index) => {
+        if (index === 0) throw new Error("failed")
+      },
+    })
+    const efforts: Array<number | undefined> = []
+
+    await delegateTask(
+      test.context,
+      {
+        ...options,
+        effortFor: () => 2,
+        modelFor: (_role, effort) => {
+          efforts.push(effort)
+          return { providerID: "p", id: "weak" }
+        },
+        variantFor: (model, effort) => `${model.id}-${effort}`,
+        ladderFor: () => ladder,
+      },
+      "caller",
+      { role: "worker", brief: "fix it", files: [], verify: [] },
+    )
+
+    expect(efforts).toEqual([2])
+    expect(test.created.map((value) => (value as { model?: unknown }).model)).toEqual([
+      { providerID: "p", id: "weak" },
+      { providerID: "p", id: "mid", variant: "mid-3" },
+    ])
   })
 
   it("stops at the escalation cap and removes the worktree", async () => {

@@ -13,6 +13,8 @@ export interface AutoTask {
   readonly acceptance: string
   readonly verify: readonly string[]
   readonly isolation: TaskIsolation
+  /** Difficulty 0..5, which picks the effort variant of the model. */
+  readonly effort?: number
 }
 
 export interface TaskGraph {
@@ -50,6 +52,10 @@ function task(value: unknown, index: number): AutoTask | undefined {
 
   const id = stringValue(item.id)?.trim() || `t${index + 1}`
   const kind = KINDS.has(item.kind as TaskKind) ? (item.kind as TaskKind) : "edit"
+  const effort =
+    typeof item.effort === "number" && Number.isFinite(item.effort)
+      ? Math.max(0, Math.min(5, Math.round(item.effort)))
+      : undefined
 
   return {
     id,
@@ -66,6 +72,7 @@ function task(value: unknown, index: number): AutoTask | undefined {
         : kind === "research" || kind === "review" || kind === "verify"
           ? "readonly"
           : "worktree",
+    ...(effort === undefined ? {} : { effort }),
   }
 }
 

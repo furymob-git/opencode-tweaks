@@ -10,6 +10,7 @@ import {
   freshnessScore,
   pickVariant,
   speedScore,
+  variantForEffort,
   variantScore,
   weightedScore,
   weightsFromList,
@@ -127,5 +128,13 @@ describe("effort variants", () => {
     expect(pickVariant(variants, { reasoning: 0.9 }, false)).toBeUndefined()
     expect(pickVariant(["online"], { reasoning: 0.9 })).toBeUndefined()
     expect(pickVariant([], { reasoning: 0.9 })).toBeUndefined()
+  })
+
+  it("picks a variant from an explicit task effort", () => {
+    expect(variantForEffort(variants, 0)).toBe("minimal")
+    expect(variantForEffort(variants, 3)).toBe("high")
+    expect(variantForEffort(variants, 5)).toBe("max")
+    expect(variantForEffort(variants, 9)).toBe("max")
+    expect(variantForEffort(variants, 2, false)).toBeUndefined()
   })
 })
