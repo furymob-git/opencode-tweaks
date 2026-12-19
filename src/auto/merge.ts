@@ -3,6 +3,8 @@ export interface MergeCandidate {
   readonly id: string
   readonly branch: string
   readonly files: readonly string[]
+  /** The task worktree, when the branch was produced in one. */
+  readonly worktree?: string
 }
 
 export interface MergePreview {
@@ -54,9 +56,14 @@ const LOCKFILES = new Set([
   "go.sum",
 ])
 
+/** Whether a path names a dependency lock. */
+export function isLockfile(file: string): boolean {
+  return LOCKFILES.has(file.replace(/\\/g, "/").split("/").pop() ?? file)
+}
+
 /** Whether a task changed a dependency lock, which must be regenerated. */
 export function touchesLockfile(files: readonly string[]): boolean {
-  return files.some((file) => LOCKFILES.has(file.replace(/\\/g, "/").split("/").pop() ?? file))
+  return files.some(isLockfile)
 }
 
 /**
@@ -114,21 +121,22 @@ export async function runMergeQueue(
     log.push(`candidate ${candidate.id} (${candidate.branch})`)
 
     try {
-      let preview = await ops.preview(candidate)
-      if (!preview.clean) {
-        log.push(`  conflict: ${preview.conflicts.join(", ")}; rebasing`)
-        preview = await ops.rebase(candidate)
-        if (!preview.clean) {
-          log.push(`  rebase conflict: ${preview.conflicts.join(", ")}; stopping`)
-          return {
-            merged,
-            failed: {
-              id: candidate.id,
-              reason: "conflict",
-              detail: preview.conflicts.join(", "),
-            },
-            log,
-          }
+      const preview = await ops.preview(candidate)
+      if (!preview.clean) log.push(`  conflict: ${preview.conflicts.join(", ")}`)
+
+      // Always rebase: even a conflict-free branch stops fast-forwarding once
+      // the base moved, and a rebase in the task worktree fixes both.
+      const rebased = await ops.rebase(candidate)
+      if (!rebased.clean) {
+        log.push(`  rebase conflict: ${rebased.conflicts.join(", ")}; stopping`)
+        return {
+          merged,
+          failed: {
+            id: candidate.id,
+            reason: "conflict",
+            detail: rebased.conflicts.join(", "),
+          },
+          log,
         }
       }
 

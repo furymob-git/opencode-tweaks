@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { archiveAutoChild } from "./auto/history-sync"
+import { integrateTool } from "./auto/integrate"
 import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
@@ -21,8 +22,7 @@ export default Plugin.define({
     const vault = createPasswordVault()
     const feedback = createFeedbackGate()
     const autoAgents = startAutoAgents(context)
-    const autoTools = startAutoTools(
-      context,
+    const autoTools = startAutoTools(context, [
       delegateTool(context, {
         agentFor: (role) => `auto-${role}`,
         modelFor: (role) => {
@@ -31,7 +31,8 @@ export default Plugin.define({
         },
         worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
       }),
-    )
+      integrateTool(context),
+    ])
     let autoPolicy = defaultPolicy()
 
     // A finished subagent of an Auto turn leaves the history; the root and

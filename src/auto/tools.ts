@@ -64,7 +64,7 @@ export interface AutoTools {
 }
 
 /** Keeps the Auto tools in the host registry while Auto is enabled. */
-export function startAutoTools(context: AutoToolContext, delegate: AutoTool): AutoTools {
+export function startAutoTools(context: AutoToolContext, tools: readonly AutoTool[]): AutoTools {
   let registration: { dispose(): Promise<void> } | undefined
   let pending: Promise<void> = Promise.resolve()
 
@@ -73,8 +73,8 @@ export function startAutoTools(context: AutoToolContext, delegate: AutoTool): Au
     registration = undefined
 
     registration = await context.tool.transform((editor) => {
-      editor.remove(delegate.name)
-      if (enabled) editor.add(delegate)
+      for (const tool of tools) editor.remove(tool.name)
+      if (enabled) for (const tool of tools) editor.add(tool)
     })
   }
 
