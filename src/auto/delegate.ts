@@ -1,7 +1,12 @@
 import { type CandidateResult, ideaPrompt, selectCandidate } from "./best-of-n"
 import type { CommitInput, CommitResult } from "./commit"
 import { buildLadder, escalate, type LadderEntry } from "./escalation"
-import { type DelegationLimits, delegationPermissions, type PermissionRule } from "./limits"
+import {
+  type DelegationLimits,
+  delegationPermissions,
+  ownedFiles,
+  type PermissionRule,
+} from "./limits"
 import {
   cleanupWorktree,
   linkNodeModules,
@@ -843,7 +848,7 @@ export async function delegateTask(
   const permissions = delegationPermissions({
     mayEdit: writer,
     mayShell: writer,
-    files: input.files,
+    files: ownedFiles(input.files, directory),
     ...(limits ? { limits } : {}),
   })
 
