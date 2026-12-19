@@ -14,9 +14,18 @@ import { type HostText, hostTexts } from "./usage-inject"
  * is not presented as automatic.
  */
 
+/** A host color, structurally the renderer's RGBA. */
+export interface TextColor {
+  readonly r: number
+  readonly g: number
+  readonly b: number
+  readonly a: number
+}
+
 /** A host text node, which may carry style attributes and a parent renderable. */
 export interface StyledText extends HostText {
   attributes?: number
+  fg?: TextColor
   readonly parent?: unknown
 }
 
@@ -164,6 +173,13 @@ export function modelNames(context: ModelLineContext): ModelNames | undefined {
 export interface ModelNoteOptions {
   /** The host's italic attribute bit. */
   readonly italic: number
+  /** Builds a darker color of the same hue, keeping the alpha. */
+  readonly darken?: (color: TextColor, factor: number) => TextColor
+  /** How much of the original brightness is kept. Defaults to 0.65. */
+  readonly dim?: number
+  /** Fast repair window after a change, in milliseconds. */
+  readonly settleMs?: number
+  /** Steady repair interval, in milliseconds. */
   readonly intervalMs?: number
 }
 
@@ -178,20 +194,62 @@ export function startModelNote(
   context: { readonly renderer: { readonly root: { getChildren(): readonly unknown[] } } },
   options: ModelNoteOptions,
 ): ModelNote {
-  const saved = new Map<StyledText, number>()
+  const savedAttributes = new Map<StyledText, number>()
+  const savedColors = new Map<StyledText, { source: TextColor; applied: TextColor }>()
   let names: ModelNames | undefined
   let labels: readonly string[] = []
-  let timer: ReturnType<typeof setInterval> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let fastUntil = 0
 
   function restore(): void {
-    for (const [node, value] of saved) {
+    for (const [node, value] of savedAttributes) {
       try {
         node.attributes = value
       } catch {
         // The host dropped the node; nothing left to restore.
       }
     }
-    saved.clear()
+    savedAttributes.clear()
+
+    for (const [node, record] of savedColors) {
+      try {
+        node.fg = record.source
+      } catch {
+        // The host dropped the node; nothing left to restore.
+      }
+    }
+    savedColors.clear()
+  }
+
+  function sameColor(left: TextColor | undefined, right: TextColor): boolean {
+    if (!left) return false
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.002
+    return (
+      near(left.r, right.r) &&
+      near(left.g, right.g) &&
+      near(left.b, right.b) &&
+      near(left.a, right.a)
+    )
+  }
+
+  /**
+   * Dims the node's current color unless it is already ours. The host re-applies
+   * its own color on animation frames, so a fresh value is darkened again from
+   * that value instead of compounding on our previous result.
+   */
+  function dimNode(node: StyledText): void {
+    const factor = options.dim ?? 0.65
+    if (!options.darken || factor >= 1) return
+
+    const current = node.fg
+    if (!current) return
+
+    const record = savedColors.get(node)
+    if (record && sameColor(current, record.applied)) return
+
+    const applied = options.darken(current, factor)
+    node.fg = applied
+    savedColors.set(node, { source: current, applied })
   }
 
   function repair(): void {
@@ -204,28 +262,48 @@ export function startModelNote(
         : []
 
       // A rebuilt line has new nodes; the old ones are restored and forgotten.
-      for (const [node, value] of [...saved]) {
+      for (const [node, value] of [...savedAttributes]) {
         if (targets.includes(node)) continue
         node.attributes = value
-        saved.delete(node)
+        savedAttributes.delete(node)
+      }
+      for (const node of [...savedColors.keys()]) {
+        if (targets.includes(node)) continue
+        const record = savedColors.get(node)
+        if (record) node.fg = record.source
+        savedColors.delete(node)
       }
 
       for (const node of targets) {
-        if (!saved.has(node)) saved.set(node, node.attributes ?? 0)
+        if (!savedAttributes.has(node)) savedAttributes.set(node, node.attributes ?? 0)
         node.attributes = (node.attributes ?? 0) | options.italic
+        dimNode(node)
       }
     } catch {
       restore()
     }
   }
 
-  function start(): void {
-    if (!timer) timer = setInterval(repair, options.intervalMs ?? 400)
+  function schedule(delay: number): void {
+    timer = setTimeout(() => {
+      timer = undefined
+      repair()
+      if (names) schedule(Date.now() < fastUntil ? 60 : (options.intervalMs ?? 400))
+    }, delay)
+  }
+
+  /** Repairs at once, then quickly for a short window so a host rebuild is caught. */
+  function wake(): void {
+    if (timer) clearTimeout(timer)
+    timer = undefined
+    fastUntil = Date.now() + (options.settleMs ?? 1500)
+    repair()
+    schedule(60)
   }
 
   function stop(): void {
     if (!timer) return
-    clearInterval(timer)
+    clearTimeout(timer)
     timer = undefined
   }
 
@@ -238,8 +316,7 @@ export function startModelNote(
         restore()
         return
       }
-      start()
-      repair()
+      wake()
     },
     dispose() {
       names = undefined
