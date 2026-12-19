@@ -166,6 +166,7 @@ describe("server setup", () => {
       Portable.id,
       Auto.id,
       "hook:experimental.idle",
+      "agent:transform",
       Quota.id,
     ])
   })
