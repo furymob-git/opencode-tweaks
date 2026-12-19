@@ -8,6 +8,7 @@ import {
   rankModelScores,
   supports,
   toAutoModel,
+  variantAt,
   variantFor,
 } from "./models"
 import { DEFAULT_ROUTING_WEIGHTS } from "./scoring"
@@ -288,5 +289,12 @@ describe("benchmark-aware choice", () => {
     expect(variantFor(model, { skills: { instruction: 0.1 } })).toBe("low")
     expect(variantFor(model, { skills: { reasoning: 0.9 } }, false)).toBeUndefined()
     expect(variantFor(required(toAutoModel(huge)), { skills: { reasoning: 0.9 } })).toBeUndefined()
+  })
+
+  it("picks the effort variant of an explicit task effort", () => {
+    const model = required(toAutoModel(smart))
+    expect(variantAt(model, 0)).toBe("low")
+    expect(variantAt(model, 5)).toBe("high")
+    expect(variantAt(model, 5, false)).toBeUndefined()
   })
 })

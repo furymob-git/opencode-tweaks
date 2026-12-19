@@ -13,6 +13,7 @@ import {
   type RoutingFactor,
   type RoutingWeights,
   speedScore,
+  variantForEffort,
   variantScore,
 } from "./scoring"
 
@@ -393,6 +394,11 @@ export function rankModels(
  */
 export function variantFor(model: AutoModel, need: ModelNeed, enabled = true): string | undefined {
   return chooseVariant(model.variants, need.skills, enabled)
+}
+
+/** The effort variant for an explicit task effort (0..5). */
+export function variantAt(model: AutoModel, effort: number, enabled = true): string | undefined {
+  return variantForEffort(model.variants, effort, enabled)
 }
 
 /** The best model for a need under a profile, or undefined when none fits. */

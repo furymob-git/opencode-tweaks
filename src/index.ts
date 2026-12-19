@@ -15,6 +15,7 @@ import {
   modelPrice,
   rankModelScores,
   rankModels,
+  variantAt,
   variantFor,
 } from "./auto/models"
 import { createPlanStore, planTool } from "./auto/plan-tool"
@@ -145,9 +146,31 @@ export default Plugin.define({
       planTool(context, autoPlans),
       delegateTool(context, {
         agentFor: (role) => `auto-${role}`,
-        modelFor: (role) => {
+        modelFor: (role, effort) => {
           const model = autoAgents.team().get(`auto-${role}`)
-          return model ? { providerID: model.providerID, id: model.id } : undefined
+          if (!model) return undefined
+          const definition = AUTO_AGENTS.find((entry) => entry.id === `auto-${role}`)
+          const variant =
+            effort !== undefined
+              ? variantAt(model, effort, autoPolicy.variantRouting)
+              : definition
+                ? variantFor(model, definition.need, autoPolicy.variantRouting)
+                : undefined
+          return {
+            providerID: model.providerID,
+            id: model.id,
+            ...(variant ? { variant } : {}),
+          }
+        },
+        effortFor: (role) => {
+          const definition = AUTO_AGENTS.find((entry) => entry.id === `auto-${role}`)
+          return desiredEffort(definition?.need.skills)
+        },
+        variantFor: (model, effort) => {
+          const found = autoAgents
+            .models()
+            .find((entry) => entry.providerID === model.providerID && entry.id === model.id)
+          return found ? variantAt(found, effort, autoPolicy.variantRouting) : undefined
         },
         worktreeFor: (role, parallel) => wantWorktree(autoPolicy.worktrees, role, parallel),
         activeWriters,

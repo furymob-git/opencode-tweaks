@@ -80,6 +80,20 @@ describe("task graph parsing", () => {
     expect(parseTaskGraph({ tasks: [] })).toBeUndefined()
     expect(parseTaskGraph(null)).toBeUndefined()
   })
+
+  it("keeps a bounded task effort", () => {
+    const graph = parseTaskGraph({
+      goal: "g",
+      tasks: [
+        { title: "a", effort: 9 },
+        { title: "b", effort: 2.6 },
+        { title: "c", effort: "high" },
+        { title: "d", effort: -3 },
+      ],
+    })
+
+    expect(graph?.tasks.map((task) => task.effort)).toEqual([5, 3, undefined, 0])
+  })
 })
 
 describe("task graph validation", () => {

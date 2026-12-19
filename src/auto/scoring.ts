@@ -173,18 +173,11 @@ export function desiredEffort(skills: Partial<Record<Skill, number>> | undefined
 }
 
 /**
- * The variant closest to the effort a role deserves. Variants that do not
- * name an effort are ignored: picking one blindly could change the model's
- * behavior in ways the router cannot price.
+ * The variant closest to a wanted effort. Variants that do not name an effort
+ * are ignored: picking one blindly could change the model's behavior in ways
+ * the router cannot price.
  */
-export function pickVariant(
-  variants: readonly string[],
-  skills: Partial<Record<Skill, number>> | undefined,
-  enabled = true,
-): string | undefined {
-  if (!enabled || variants.length === 0) return undefined
-
-  const desired = desiredEffort(skills)
+function closestVariant(variants: readonly string[], desired: number): string | undefined {
   const ranked = variants
     .map((variant) => ({ variant, rank: effortRank(variant) }))
     .filter((entry): entry is { variant: string; rank: number } => entry.rank !== undefined)
@@ -192,4 +185,24 @@ export function pickVariant(
   if (ranked.length === 0) return undefined
   ranked.sort((a, b) => Math.abs(a.rank - desired) - Math.abs(b.rank - desired) || b.rank - a.rank)
   return ranked[0]?.variant
+}
+
+/** The variant closest to the effort a role's skills deserve. */
+export function pickVariant(
+  variants: readonly string[],
+  skills: Partial<Record<Skill, number>> | undefined,
+  enabled = true,
+): string | undefined {
+  if (!enabled || variants.length === 0) return undefined
+  return closestVariant(variants, desiredEffort(skills))
+}
+
+/** The variant closest to an explicit effort (0..5), for a task's own need. */
+export function variantForEffort(
+  variants: readonly string[],
+  effort: number,
+  enabled = true,
+): string | undefined {
+  if (!enabled || variants.length === 0) return undefined
+  return closestVariant(variants, Math.max(0, Math.min(5, Math.round(effort))))
 }

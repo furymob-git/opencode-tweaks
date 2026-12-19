@@ -54,6 +54,8 @@ export interface DelegateInput {
   readonly verify: readonly string[]
   /** Per-call override of the worktree policy. */
   readonly worktree?: boolean
+  /** Difficulty 0..5 of this task, which picks the effort variant. */
+  readonly effort?: number
   /** Extra narrowing enforced on the child session, not just asked in the brief. */
   readonly limits?: DelegationLimits
 }
@@ -111,7 +113,12 @@ export interface DelegateSessionContext {
 
 export interface DelegateOptions {
   readonly agentFor: (role: DelegateRole) => string
-  readonly modelFor: (role: DelegateRole) => ModelRef | undefined
+  /** The routed model; `effort` is the task's difficulty when it has one. */
+  readonly modelFor: (role: DelegateRole, effort?: number) => ModelRef | undefined
+  /** The effort a role asks for when the task does not set one. */
+  readonly effortFor?: (role: DelegateRole) => number
+  /** Recomputes the effort variant of a model on an escalated retry. */
+  readonly variantFor?: (model: ModelRef, effort: number) => string | undefined
   /** Deepest session allowed to delegate. Auto is 0, its worker 1. */
   readonly maxDepth?: number
   readonly timeoutMs?: number
@@ -160,6 +167,11 @@ export function parseDelegateInput(value: unknown): DelegateInput | undefined {
   if (!item || !brief) return undefined
 
   const limits = parseLimits(item.limits)
+  const effort =
+    typeof item.effort === "number" && Number.isFinite(item.effort)
+      ? Math.max(0, Math.min(5, Math.round(item.effort)))
+      : undefined
+
   return {
     role: isDelegateRole(item.role) ? item.role : "worker",
     brief,
@@ -168,6 +180,7 @@ export function parseDelegateInput(value: unknown): DelegateInput | undefined {
     acceptance: stringValue(item.acceptance)?.trim(),
     verify: stringList(item.verify),
     worktree: typeof item.worktree === "boolean" ? item.worktree : undefined,
+    ...(effort === undefined ? {} : { effort }),
     ...(limits ? { limits } : {}),
   }
 }
@@ -406,6 +419,8 @@ interface AttemptPlan {
   readonly input: DelegateInput
   readonly agent: string
   readonly model?: ModelRef
+  /** The effort behind the variant, raised on each escalation. */
+  readonly effort?: number
   readonly label: string
   readonly directory?: string
   readonly worktree?: WorktreeRef
@@ -693,6 +708,7 @@ async function withEscalation(
   const models: string[] = []
   const tried: string[] = []
   let model = base.model
+  let effort = base.effort
   let input = base.input
   let attempts = 0
   let escalations = 0
@@ -736,7 +752,11 @@ async function withEscalation(
     const parsed = parseModelRef(next.model)
     if (!parsed) return { result, retryable: true }
 
-    model = parsed
+    // A failed attempt earns more thinking on the retry, before the model
+    // itself gets stronger: the variant is cheap, the next rung is not.
+    if (effort !== undefined) effort = Math.min(5, effort + 1)
+    const variant = effort === undefined ? undefined : options.variantFor?.(parsed, effort)
+    model = variant ? { ...parsed, variant } : parsed
     escalations++
     input = retryBrief(base.input, reason ? { ...result, error: reason } : result, attempts)
   }
@@ -840,7 +860,8 @@ async function runDelegation(
   }
 
   const agent = options.agentFor(input.role)
-  const baseModel = options.modelFor(input.role)
+  const effort = input.effort ?? options.effortFor?.(input.role)
+  const baseModel = options.modelFor(input.role, effort)
   const location = record(caller.location)
   const directory = stringValue(location?.directory)
   const projectID = stringValue(caller.projectID)
@@ -882,6 +903,7 @@ async function runDelegation(
     input,
     agent,
     ...(baseModel ? { model: baseModel } : {}),
+    ...(effort === undefined ? {} : { effort }),
     label: titleOf(input),
     ...(worktree ? { worktree, directory: worktree.checkout } : directory ? { directory } : {}),
     taskBranch,
@@ -922,6 +944,7 @@ export const DELEGATE_INPUT = {
     role: { type: "string", enum: [...DELEGATE_ROLES] },
     brief: { type: "string" },
     title: { type: "string" },
+    effort: { type: "number" },
     files: { type: "array", items: { type: "string" } },
     acceptance: { type: "string" },
     verify: { type: "array", items: { type: "string" } },
