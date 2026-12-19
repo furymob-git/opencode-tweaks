@@ -2,13 +2,13 @@ import type { Context } from "@opencode/plugin/tui/context"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { effortRank } from "../auto/scoring"
 import { Auto } from "../rpc"
 import {
-  bar,
   bigDigits,
-  chunk,
   clampPage,
   FACTOR_TITLES,
+  fill,
   formatContext,
   pageCount,
   pageEntries,
@@ -21,6 +21,8 @@ import {
 } from "./team-ranking"
 
 const LABEL_WIDTH = 11
+const VALUE_WIDTH = 8
+const TRACK = 30
 
 function workspaceDirectory(context: Context): string | undefined {
   if (context.location?.directory) return context.location.directory
@@ -61,7 +63,7 @@ export function openTeamRanking(context: Context, role: string, sessionID?: stri
 /**
  * The ranking poster, in the spirit of `/stats`: a big block number for the
  * best score, a metric row, then each candidate's weighted factors as solid
- * bars, its variant ladder and the reason the router would pick it.
+ * rectangles, its effort ladder and the model the team routes.
  */
 export function TeamRankingPage(props: {
   readonly context: Context
@@ -73,8 +75,6 @@ export function TeamRankingPage(props: {
   const dimensions = useTerminalDimensions()
   const width = () => Math.max(40, Math.min(110, dimensions().width - 8))
   const compact = () => dimensions().height < 38
-  const columns = () => (width() < 76 ? 1 : 2)
-  const barWidth = () => (columns() === 2 ? 10 : 18)
 
   const [result] = createResource(
     () => props.role,
@@ -158,8 +158,6 @@ export function TeamRankingPage(props: {
                           row={row}
                           partMax={partMax()}
                           totalMax={totalMax()}
-                          columns={columns()}
-                          barWidth={barWidth()}
                           variantRouting={report().variantRouting}
                           theme={theme()}
                         />
@@ -219,12 +217,9 @@ function Metrics(props: {
   readonly pages: number
   readonly theme: Context["theme"]
 }) {
-  const top = () => props.report.entries[0]
-
   return (
     <box width="100%" flexDirection="column" alignItems="center" gap={1}>
       <box width="100%" flexDirection="row" justifyContent="space-around">
-        <Metric value="#1" label="best" theme={props.theme} />
         <Metric
           value={String(props.report.entries.length)}
           label="candidates"
@@ -236,9 +231,10 @@ function Metrics(props: {
           label="ctx target"
           theme={props.theme}
         />
+        <Metric value={props.report.profile} label="profile" theme={props.theme} />
       </box>
       <text fg={props.theme.text.muted}>
-        {`${props.report.profile} profile · ${top()?.name ?? "no model"} leads · pages run weakest to strongest`}
+        weighted contribution per factor · longer is better · cost counts negative
       </text>
     </box>
   )
@@ -263,15 +259,10 @@ function EntryView(props: {
   readonly row: RankedEntry
   readonly partMax: number
   readonly totalMax: number
-  readonly columns: number
-  readonly barWidth: number
   readonly variantRouting: boolean
   readonly theme: Context["theme"]
 }) {
   const entry = () => props.row.entry
-  const factors = () =>
-    RANKING_FACTORS.filter((factor) => Math.abs(entry().parts[factor] ?? 0) > 0.0005)
-  const rows = () => chunk(factors(), props.columns)
 
   const facts = () => {
     const value = entry()
@@ -290,14 +281,6 @@ function EntryView(props: {
       .join(" · ")
   }
 
-  const variantLine = () => {
-    const value = entry()
-    if (value.variants === 0) return "-"
-    if (!props.variantRouting) return "variant routing off"
-    if (!value.variant) return `wanted ${value.effort}/5 → no effort variant`
-    return `wanted ${value.effort}/5 → ${value.variant}`
-  }
-
   return (
     <box flexDirection="column" marginBottom={1}>
       <box flexDirection="row" gap={1}>
@@ -308,91 +291,101 @@ function EntryView(props: {
           {entry().name}
         </text>
         <Show when={entry().chosen}>
-          <text fg={props.theme.text.feedback.success.base}>● chosen</text>
+          <text fg={props.theme.text.feedback.success.base}>● routed</text>
         </Show>
         <text fg={props.theme.text.muted}>{entry().provider}</text>
       </box>
-      <text fg={props.theme.text.muted}>{facts()}</text>
+      <box paddingLeft={6}>
+        <text fg={props.theme.text.muted}>{facts()}</text>
+      </box>
 
-      <Factor
-        label="total"
-        value={entry().total}
-        max={props.totalMax}
-        width={props.barWidth}
-        color={props.theme.hue.accent[200]}
-        bold
-        theme={props.theme}
-      />
+      <box paddingLeft={6} paddingTop={1} flexDirection="column">
+        <Factor
+          label="total"
+          value={entry().total}
+          max={props.totalMax}
+          color={props.theme.hue.accent[200]}
+          bold
+          theme={props.theme}
+        />
+        <For each={RANKING_FACTORS}>
+          {(factor) => {
+            const value = () => entry().parts[factor] ?? 0
+            const missing = () => factor === "speed" && entry().speed === 0
+            return (
+              <Factor
+                label={FACTOR_TITLES[factor] ?? factor}
+                value={value()}
+                max={props.partMax}
+                color={
+                  missing()
+                    ? props.theme.text.muted
+                    : value() < 0
+                      ? props.theme.text.feedback.warning.base
+                      : props.theme.text.base
+                }
+                missing={missing()}
+                theme={props.theme}
+              />
+            )
+          }}
+        </For>
+      </box>
 
-      <For each={rows()}>
-        {(pair) => (
-          <box flexDirection="row" gap={4}>
-            <For each={pair}>
-              {(factor) => {
-                const missing = () => factor === "speed" && entry().speed === 0
-                return (
-                  <Factor
-                    label={FACTOR_TITLES[factor] ?? factor}
-                    value={entry().parts[factor] ?? 0}
-                    max={props.partMax}
-                    width={props.barWidth}
-                    color={
-                      missing()
-                        ? props.theme.text.muted
-                        : (entry().parts[factor] ?? 0) < 0
-                          ? props.theme.text.feedback.warning.base
-                          : props.theme.text.base
-                    }
-                    missing={missing()}
-                    theme={props.theme}
-                  />
-                )
-              }}
-            </For>
-          </box>
-        )}
-      </For>
-
-      <box flexDirection="row" gap={1}>
+      <box paddingLeft={6} paddingTop={1} flexDirection="row" gap={1}>
         <box width={LABEL_WIDTH} flexShrink={0}>
           <text fg={props.theme.text.muted}>variant</text>
         </box>
-        <For each={entry().variantList.slice(0, 8)}>
-          {(name) => (
-            <text
-              attributes={name === entry().variant ? TextAttributes.BOLD : 0}
-              fg={name === entry().variant ? props.theme.hue.accent[200] : props.theme.text.muted}
-            >
-              {name === entry().variant ? `[${name}]` : name}
-            </text>
-          )}
-        </For>
-        <Show when={entry().variantList.length > 8}>
-          <text fg={props.theme.text.muted}>…</text>
+        <Show
+          when={entry().variantList.length > 0}
+          fallback={<text fg={props.theme.text.muted}>-</text>}
+        >
+          <For each={entry().variantList.slice(0, 8)}>
+            {(name) => {
+              const selected = () => name === entry().variant
+              const rank = effortRank(name)
+              return (
+                <text
+                  attributes={selected() ? TextAttributes.BOLD : 0}
+                  fg={selected() ? props.theme.hue.accent[200] : props.theme.text.muted}
+                >
+                  {`${selected() ? "[" : ""}${name}${rank === undefined ? "" : ` ${rank}`}${selected() ? "]" : ""}`}
+                </text>
+              )
+            }}
+          </For>
         </Show>
-        <text fg={props.theme.text.muted}>{`· ${variantLine()}`}</text>
+        <text fg={props.theme.text.muted}>
+          {props.variantRouting ? `· wants ${entry().effort}/5` : "· variant routing off"}
+        </text>
       </box>
     </box>
   )
 }
 
+/** One labeled bar: a solid background rectangle on a fixed track. */
 function Factor(props: {
   readonly label: string
   readonly value: number
   readonly max: number
-  readonly width: number
   readonly color: string
   readonly bold?: boolean
   readonly missing?: boolean
   readonly theme: Context["theme"]
 }) {
+  const cells = () => fill(props.value, props.max, TRACK)
+
   return (
     <box flexDirection="row" gap={1}>
       <box width={LABEL_WIDTH} flexShrink={0}>
         <text fg={props.theme.text.muted}>{props.label}</text>
       </box>
-      <text fg={props.color}>{bar(props.value, props.max, props.width)}</text>
-      <box width={7} flexShrink={0} justifyContent="flex-end">
+      <box width={TRACK} height={1} flexShrink={0} flexDirection="row">
+        <Show when={cells() > 0}>
+          <box width={cells()} height={1} backgroundColor={props.color} />
+        </Show>
+      </box>
+      <box width={VALUE_WIDTH} flexShrink={0} justifyContent="flex-end">
         <text
           attributes={props.bold ? TextAttributes.BOLD : 0}
           fg={props.missing ? props.theme.text.muted : props.theme.text.base}
