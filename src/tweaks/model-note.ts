@@ -245,7 +245,11 @@ export function startModelNote(
     if (!current) return
 
     const record = savedColors.get(node)
-    if (record && sameColor(current, record.applied)) return
+    if (record) {
+      if (sameColor(current, record.applied)) return
+      // The host repainted: stay responsive until it settles again.
+      settle()
+    }
 
     const applied = options.darken(current, factor)
     node.fg = applied
@@ -275,7 +279,11 @@ export function startModelNote(
       }
 
       for (const node of targets) {
-        if (!savedAttributes.has(node)) savedAttributes.set(node, node.attributes ?? 0)
+        if (!savedAttributes.has(node)) {
+          savedAttributes.set(node, node.attributes ?? 0)
+          // A rebuilt line: keep the fast loop going until it settles.
+          settle()
+        }
         node.attributes = (node.attributes ?? 0) | options.italic
         dimNode(node)
       }
@@ -288,15 +296,19 @@ export function startModelNote(
     timer = setTimeout(() => {
       timer = undefined
       repair()
-      if (names) schedule(Date.now() < fastUntil ? 60 : (options.intervalMs ?? 400))
+      if (names) schedule(Date.now() < fastUntil ? 60 : (options.intervalMs ?? 150))
     }, delay)
+  }
+
+  function settle(): void {
+    fastUntil = Date.now() + (options.settleMs ?? 1500)
   }
 
   /** Repairs at once, then quickly for a short window so a host rebuild is caught. */
   function wake(): void {
     if (timer) clearTimeout(timer)
     timer = undefined
-    fastUntil = Date.now() + (options.settleMs ?? 1500)
+    settle()
     repair()
     schedule(60)
   }

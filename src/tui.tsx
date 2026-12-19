@@ -3,6 +3,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
 import { openAutoCalibrateDialog } from "./tweaks/auto-calibrate-dialog"
+import { AutoRouteSync } from "./tweaks/auto-route-sync"
 import { startAuto } from "./tweaks/auto-sync"
 import { openAutoTraceDialog } from "./tweaks/auto-trace-dialog"
 import { openTweaksMenu } from "./tweaks/menu"
@@ -83,6 +84,7 @@ export default Plugin.define({
       render: (input) => (
         <>
           <ModelNoteMarker context={context} store={store} note={note} />
+          <AutoRouteSync context={context} auto={auto} />
           <ProgressStrip
             context={context}
             store={store}
