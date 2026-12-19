@@ -9,6 +9,7 @@ describe("auto policy", () => {
       planFirst: "auto",
       maxParallel: "auto",
       subagentHistory: "archive",
+      worktrees: "auto",
     })
   })
 
@@ -19,6 +20,7 @@ describe("auto policy", () => {
       planFirst: "always",
       maxParallel: 2,
       subagentHistory: "keep",
+      worktrees: "always",
     })
 
     expect(next).toEqual({
@@ -27,6 +29,7 @@ describe("auto policy", () => {
       planFirst: "always",
       maxParallel: 2,
       subagentHistory: "keep",
+      worktrees: "always",
     })
 
     expect(
@@ -46,6 +49,7 @@ describe("auto policy", () => {
       planFirst: "never",
       maxParallel: 4,
       subagentHistory: "archive",
+      worktrees: "auto",
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })

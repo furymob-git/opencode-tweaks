@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { archiveAutoChild } from "./auto/history-sync"
-import { applyPolicy, defaultPolicy } from "./auto/policy"
+import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
 import type { PortableTransfer } from "./portable/format"
@@ -29,6 +29,7 @@ export default Plugin.define({
           const model = autoAgents.team().get(`auto-${role}`)
           return model ? { providerID: model.providerID, id: model.id } : undefined
         },
+        worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
       }),
     )
     let autoPolicy = defaultPolicy()

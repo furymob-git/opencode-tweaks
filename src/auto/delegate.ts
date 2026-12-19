@@ -1,3 +1,11 @@
+import {
+  cleanupWorktree,
+  prepareWorktree,
+  type WorktreeContext,
+  type WorktreeRef,
+  worktreeID,
+} from "./worktree"
+
 export type DelegateRole = "scout" | "planner" | "worker" | "reviewer" | "integrator"
 
 export const DELEGATE_ROLES: readonly DelegateRole[] = [
@@ -16,6 +24,8 @@ export interface DelegateInput {
   readonly files: readonly string[]
   readonly acceptance?: string
   readonly verify: readonly string[]
+  /** Per-call override of the worktree policy. */
+  readonly worktree?: boolean
 }
 
 export interface ModelRef {
@@ -31,6 +41,8 @@ export interface DelegateResult {
   readonly report?: string
   readonly data?: unknown
   readonly error?: string
+  /** The isolated checkout, kept after success for the integrator. */
+  readonly worktree?: string
 }
 
 export interface DelegateSessionContext {
@@ -47,7 +59,9 @@ export interface DelegateSessionContext {
     wait(input: { readonly sessionID: string }): Promise<unknown>
     context(input: { readonly sessionID: string }): Promise<readonly unknown[]>
     interrupt(input: { readonly sessionID: string }): Promise<unknown>
+    move(input: { readonly sessionID: string; readonly directory: string }): Promise<unknown>
   }
+  readonly worktree?: WorktreeContext["worktree"]
 }
 
 export interface DelegateOptions {
@@ -56,6 +70,8 @@ export interface DelegateOptions {
   /** Deepest session allowed to delegate. Auto is 0, its worker 1. */
   readonly maxDepth?: number
   readonly timeoutMs?: number
+  /** Whether this role gets its own worktree. Defaults to no isolation. */
+  readonly worktreeFor?: (role: DelegateRole) => boolean
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -91,6 +107,7 @@ export function parseDelegateInput(value: unknown): DelegateInput | undefined {
     files: stringList(item.files),
     acceptance: stringValue(item.acceptance)?.trim(),
     verify: stringList(item.verify),
+    worktree: typeof item.worktree === "boolean" ? item.worktree : undefined,
   }
 }
 
@@ -215,21 +232,38 @@ export async function delegateTask(
   const model = options.modelFor(input.role)
   const location = record(caller.location)
   const directory = stringValue(location?.directory)
+  const projectID = stringValue(caller.projectID)
+  const wantsWorktree =
+    (input.worktree ?? options.worktreeFor?.(input.role) ?? false) && context.worktree !== undefined
 
   let childID = ""
+  let worktree: WorktreeRef | undefined
   try {
+    if (wantsWorktree && directory && projectID) {
+      worktree = await prepareWorktree(context as WorktreeContext, {
+        projectID,
+        sourceDirectory: directory,
+        id: worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`),
+      })
+    }
+
+    const childDirectory = worktree?.directory ?? directory
     const created = record(
       await context.session.create({
         parentID: callerSessionID,
         agent,
         title: input.title ?? `${input.role}: ${input.brief.slice(0, 60)}`,
         ...(model ? { model } : {}),
-        ...(directory ? { location: { directory } } : {}),
+        ...(childDirectory ? { location: { directory: childDirectory } } : {}),
       }),
     )
 
     childID = stringValue(created?.id) ?? ""
     if (!childID) throw new Error("the child session has no id")
+
+    // A child inherits its parent's location on creation, so isolation needs
+    // an explicit move before the first prompt.
+    if (worktree) await context.session.move({ sessionID: childID, directory: worktree.directory })
 
     await context.session.prompt({ sessionID: childID, text: briefText(input) })
 
@@ -249,13 +283,26 @@ export async function delegateTask(
       status: "done",
       report: report?.text,
       data: report?.data,
+      ...(worktree ? { worktree: worktree.directory } : {}),
     }
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const cleanup =
+      worktree && context.worktree && projectID
+        ? await cleanupWorktree(context as WorktreeContext, {
+            projectID,
+            directory: worktree.directory,
+            keep: false,
+          })
+        : "kept"
+
     return {
       sessionID: childID,
       role: input.role,
       status: "failed",
-      error: error instanceof Error ? error.message : String(error),
+      error:
+        cleanup === "failed" ? `${message} (worktree kept at ${worktree?.directory})` : message,
+      ...(worktree ? { worktree: worktree.directory } : {}),
     }
   }
 }
@@ -270,6 +317,7 @@ export const DELEGATE_INPUT = {
     files: { type: "array", items: { type: "string" } },
     acceptance: { type: "string" },
     verify: { type: "array", items: { type: "string" } },
+    worktree: { type: "boolean" },
   },
   required: ["brief"],
   additionalProperties: false,

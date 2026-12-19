@@ -17,6 +17,7 @@ const context: DelegateSessionContext = {
       { type: "assistant", content: [{ type: "text", text: '{"status":"done"}' }] },
     ],
     interrupt: async () => {},
+    move: async () => {},
   },
 }
 
