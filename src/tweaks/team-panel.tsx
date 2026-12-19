@@ -123,7 +123,7 @@ export function TeamPanel(props: {
     const name = modelName(model)
     if (!name) return "-"
     const variant = variantOf(model)
-    return `${compactModelName(name, max)}${variant ? ` ${variant}` : ""}`
+    return `${compactModelName(name, max)}${variant ? ` · ${variant}` : ""}`
   }
   // The panel shows before the first message: the composer's live selection
   // already says whether the user sits on Auto.
@@ -200,6 +200,15 @@ export function TeamPanel(props: {
                     <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
                   </box>
                   <Show when={isOpen(group.id)}>
+                    {/* One model line for the group instead of the same
+                        truncated name on every row: the titles get the room. */}
+                    <Show when={group.model}>
+                      {(model: () => { providerID: string; id: string; variant?: string }) => (
+                        <box paddingLeft={2}>
+                          <text fg={theme().text.muted}>{modelText(model(), 24)}</text>
+                        </box>
+                      )}
+                    </Show>
                     <For each={group.rows.slice(0, 8)}>
                       {(row, index) => (
                         <box
@@ -218,17 +227,19 @@ export function TeamPanel(props: {
                           >
                             {marker(row.status === "running")}
                           </text>
-                          <box width={13} flexShrink={0}>
-                            <text fg={theme().text.base} wrapMode="none">
-                              {compactModelName(modelName(row.model) ?? "-", 13)}
-                            </text>
-                          </box>
-                          <Show when={variantOf(row.model)}>
-                            <text fg={theme().text.muted}>{variantOf(row.model)}</text>
+                          <Show when={!group.model}>
+                            <box width={13} flexShrink={0}>
+                              <text fg={theme().text.base} wrapMode="none">
+                                {compactModelName(modelName(row.model) ?? "-", 13)}
+                              </text>
+                            </box>
+                            <Show when={variantOf(row.model)}>
+                              <text fg={theme().text.muted}>{variantOf(row.model)}</text>
+                            </Show>
                           </Show>
-                          <box flexGrow={1} flexDirection="row" justifyContent="flex-end">
+                          <box flexGrow={1} flexDirection="row">
                             <text fg={theme().text.muted} wrapMode="none">
-                              {shortTitle(row.title) ?? `#${index() + 1}`}
+                              {shortTitle(row.title, group.model ? 24 : 11) ?? `#${index() + 1}`}
                             </text>
                           </box>
                         </box>

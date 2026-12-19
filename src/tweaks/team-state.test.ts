@@ -162,6 +162,16 @@ describe("team groups", () => {
       ["reviewer", 1, 0],
     ])
     expect(groups.map((group) => group.rows.map((row) => row.id))).toEqual([["a", "b"], ["c"]])
+    expect(groups[0]?.model).toEqual({ providerID: "p", id: "m" })
+  })
+
+  it("does not share a model when the variants differ", () => {
+    const groups = teamGroups([
+      node({ id: "a", agent: "auto-worker", model: { providerID: "p", id: "m", variant: "high" } }),
+      node({ id: "b", agent: "auto-worker", model: { providerID: "p", id: "m", variant: "low" } }),
+    ])
+
+    expect(groups[0]?.model).toBeUndefined()
   })
 
   it("capitalizes a role name", () => {
