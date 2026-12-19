@@ -28,6 +28,7 @@ const freeModel: AutoModel = {
   context: 200_000,
   maxOutput: 8_000,
   tools: true,
+  reasoning: true,
   input: ["text"],
   output: ["text"],
   variants: [],

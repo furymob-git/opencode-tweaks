@@ -11,6 +11,46 @@ export interface AutoController {
   dispose(): void
 }
 
+/** Only what a speed estimate reads from one assistant message. */
+export interface SpeedMessage {
+  readonly type: string
+  readonly model?: { readonly providerID: string; readonly id: string }
+  readonly tokens?: { readonly output?: number; readonly reasoning?: number }
+  readonly time?: { readonly created?: number; readonly completed?: number }
+}
+
+/**
+ * Output speed per model, in tokens per second, from finished messages. A
+ * message without a completion time, or one that took under a second, is not
+ * a speed measurement and is skipped.
+ */
+export function modelSpeeds(messages: readonly SpeedMessage[]): Record<string, number> {
+  const totals = new Map<string, { tokens: number; ms: number }>()
+
+  for (const message of messages) {
+    if (message.type !== "assistant" || !message.model) continue
+    const created = message.time?.created
+    const completed = message.time?.completed
+    if (created === undefined || completed === undefined || completed <= created) continue
+
+    const tokens = (message.tokens?.output ?? 0) + (message.tokens?.reasoning ?? 0)
+    if (tokens <= 0) continue
+
+    const key = `${message.model.providerID}/${message.model.id}`
+    const current = totals.get(key) ?? { tokens: 0, ms: 0 }
+    current.tokens += tokens
+    current.ms += completed - created
+    totals.set(key, current)
+  }
+
+  const speeds: Record<string, number> = {}
+  for (const [key, total] of totals) {
+    if (total.ms < 1000) continue
+    speeds[key] = Math.round((total.tokens / total.ms) * 1000 * 10) / 10
+  }
+  return speeds
+}
+
 /**
  * The TUI half of Auto. The server registers the agents; this keeps it told
  * which profile and history policy the user chose. Calls are serialized so a
@@ -85,6 +125,24 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
     )
   }
 
+  /** Only numeric entries reach the weight map. */
+  function numbers(id: string): Record<string, number> {
+    const values = listValues(store.read(autoTweak, autoSetting(id)).value)
+    return Object.fromEntries(
+      Object.entries(values).filter(
+        (entry): entry is [string, number] => typeof entry[1] === "number",
+      ),
+    )
+  }
+
+  /** Measured output speed over every message the TUI already holds. */
+  function speeds(): Record<string, number> {
+    const messages = context.data.session
+      .list()
+      .flatMap((session) => context.data.session.message.list(session.id))
+    return modelSpeeds(messages as readonly SpeedMessage[])
+  }
+
   function configure(): Promise<void> {
     const location = directory(activeSession())
     const input = {
@@ -104,6 +162,13 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       spentToday: spentToday(),
       modelPool: toggles("modelPool"),
       providers: toggles("providers"),
+      benchmarks: String(setting("benchmarks")),
+      benchmarkDays: Number(setting("benchmarkDays")),
+      benchmarkSources: toggles("benchmarkSources"),
+      routingWeights: numbers("routingWeights"),
+      contextClamp: Number(setting("contextClamp")),
+      variantRouting: setting("variantRouting") === true,
+      modelSpeed: speeds(),
     }
 
     pending = pending.then(async () => {

@@ -1,5 +1,18 @@
 import { charged } from "../usage/catalog"
 import { type ModelPrice, priceFor } from "../usage/cost"
+import type { ModelProfile, Skill } from "./bench/types"
+import {
+  capabilityScore,
+  pickVariant as chooseVariant,
+  contextScore,
+  DEFAULT_CONTEXT_CLAMP,
+  DEFAULT_ROUTING_WEIGHTS,
+  freshnessScore,
+  type RoutingWeights,
+  speedScore,
+  variantScore,
+  weightedScore,
+} from "./scoring"
 
 /** The profiles Auto can follow. `free` is a hard filter, not a weight. */
 export type AutoProfile = "free" | "eco" | "balanced" | "result" | "unlimited"
@@ -29,6 +42,7 @@ export interface AutoModel {
   readonly context: number
   readonly maxOutput: number
   readonly tools: boolean
+  readonly reasoning: boolean
   readonly input: readonly string[]
   readonly output: readonly string[]
   readonly variants: readonly string[]
@@ -43,6 +57,19 @@ export interface ModelNeed {
   readonly output?: readonly string[]
   readonly context?: number
   readonly variant?: string
+  /** Benchmarked skills the role leans on, weighted 0..1. */
+  readonly skills?: Partial<Record<Skill, number>>
+}
+
+/** Benchmark data and weights that turn the picker cost-aware. */
+export interface ScoringOptions {
+  readonly weights?: RoutingWeights
+  readonly contextClamp?: number
+  readonly profiles?: ReadonlyMap<string, ModelProfile>
+  /** Measured output speed per `provider/model`, in tokens per second. */
+  readonly speed?: Readonly<Record<string, number>>
+  readonly now?: number
+  readonly variantRouting?: boolean
 }
 
 export interface PickOptions {
@@ -51,6 +78,8 @@ export interface PickOptions {
   readonly excluded?: readonly string[]
   /** When set, only these model refs are candidates. */
   readonly allowed?: readonly string[]
+  /** When set, the picker scores benchmarked capability, context, cost and speed. */
+  readonly scoring?: ScoringOptions
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -124,6 +153,7 @@ export function toAutoModel(value: unknown): AutoModel | undefined {
     context: numberValue(limit?.context) ?? 0,
     maxOutput: numberValue(limit?.output) ?? 0,
     tools: capabilities?.tools === true,
+    reasoning: capabilities?.reasoning === true || item.reasoning === true,
     input: stringList(capabilities?.input),
     output: stringList(capabilities?.output),
     variants,
@@ -195,10 +225,34 @@ function contextFit(model: AutoModel, context: number | undefined): number {
   return Math.min(1, Math.log10(Math.max(1, model.context)) / 7)
 }
 
+/** How hard a profile weighs price. Free never pays, so its scale is moot. */
+export function costScale(profile: AutoProfile): number {
+  switch (profile) {
+    case "free":
+      return 0
+    case "eco":
+      return 2.5
+    case "result":
+      return 0.25
+    case "unlimited":
+      return 0
+    default:
+      return 1
+  }
+}
+
+function modelKey(model: AutoModel): string {
+  return `${model.providerID}/${model.id}`
+}
+
 /**
- * Every model that serves a need, best first. Free and Eco sort by cost first;
- * Result prefers reasoning variants and context; Balanced trades both.
- * Ties break on provider and model ID so a choice is reproducible.
+ * Every model that serves a need, best first.
+ *
+ * With benchmark scoring it maximizes a weighted utility: capability for the
+ * role's skills, context with diminishing returns, speed, reasoning support,
+ * freshness and variants, minus price. Without it, the historical profile
+ * heuristics apply. Ties break on provider and model ID so a choice is
+ * reproducible.
  */
 export function rankModels(
   models: readonly AutoModel[],
@@ -211,9 +265,7 @@ export function rankModels(
     (model) =>
       supports(model, need) &&
       !excluded(model, excludedList) &&
-      (allowed === undefined ||
-        allowed.length === 0 ||
-        allowed.includes(`${model.providerID}/${model.id}`)) &&
+      (allowed === undefined || allowed.length === 0 || allowed.includes(modelKey(model))) &&
       (options.profile !== "free" || isFreeModel(model)),
   )
   if (candidates.length === 0) return []
@@ -227,29 +279,63 @@ export function rankModels(
     }),
   )
 
-  const score = (model: AutoModel): number => {
-    const fit = contextFit(model, need.context)
-    const variant = model.variants.length > 0 ? 1 : 0
-    const cost = normalizedCost(model, context, ceiling)
+  const scoring = options.scoring
+  const weights = scoring?.weights ?? DEFAULT_ROUTING_WEIGHTS
+  const clamp = scoring?.contextClamp ?? DEFAULT_CONTEXT_CLAMP
+  const now = scoring?.now ?? Date.now()
+  const scale = costScale(options.profile)
+  const bestSpeed = Math.max(
+    0,
+    ...candidates.map((model) => (scoring ? (scoring.speed?.[modelKey(model)] ?? 0) : 0)),
+  )
 
-    switch (options.profile) {
-      case "free":
-        return fit * 2 + variant
-      case "eco":
-        return -cost * 4 + fit + variant
-      case "result":
-        return fit * 2 + variant * 2
-      case "unlimited":
-        return fit * 2 + variant * 2 - cost
-      default:
-        return fit + variant - cost * 2
+  const score = (model: AutoModel): number => {
+    const cost = normalizedCost(model, context, ceiling)
+    if (!scoring) {
+      const fit = contextFit(model, need.context)
+      const variant = model.variants.length > 0 ? 1 : 0
+
+      switch (options.profile) {
+        case "free":
+          return fit * 2 + variant
+        case "eco":
+          return -cost * 4 + fit + variant
+        case "result":
+          return fit * 2 + variant * 2
+        case "unlimited":
+          return fit * 2 + variant * 2 - cost
+        default:
+          return fit + variant - cost * 2
+      }
     }
+
+    return weightedScore(
+      {
+        capability: capabilityScore(scoring.profiles?.get(modelKey(model)), need.skills),
+        context: contextScore(model.context, clamp),
+        cost,
+        speed: speedScore(scoring.speed?.[modelKey(model)], bestSpeed),
+        reasoning: model.reasoning ? 1 : 0,
+        freshness: freshnessScore(model.released, now),
+        variant: variantScore(model.variants.length),
+      },
+      weights,
+      scale,
+    )
   }
 
   return [...candidates].sort(
     (a, b) =>
       score(b) - score(a) || a.providerID.localeCompare(b.providerID) || a.id.localeCompare(b.id),
   )
+}
+
+/**
+ * The effort variant a role should run, when the model names one. A reasoning
+ * role gets its highest effort; a cheap scout keeps the lowest.
+ */
+export function variantFor(model: AutoModel, need: ModelNeed, enabled = true): string | undefined {
+  return chooseVariant(model.variants, need.skills, enabled)
 }
 
 /** The best model for a need under a profile, or undefined when none fits. */

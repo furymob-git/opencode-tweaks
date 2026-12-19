@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { isFreeModel, modelPool, modelPrice, pickModel, supports, toAutoModel } from "./models"
+import type { ModelProfile } from "./bench/types"
+import {
+  isFreeModel,
+  modelPool,
+  modelPrice,
+  pickModel,
+  supports,
+  toAutoModel,
+  variantFor,
+} from "./models"
+import { DEFAULT_ROUTING_WEIGHTS } from "./scoring"
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("expected a model")
@@ -131,5 +141,109 @@ describe("auto model choice", () => {
     expect(
       pickModel(pool, { tools: true, context: 500_000 }, { profile: "balanced" }),
     ).toBeUndefined()
+  })
+})
+
+describe("benchmark-aware choice", () => {
+  const smart = {
+    ...paidFast,
+    id: "smart",
+    name: "Smart",
+    limit: { context: 200_000, output: 8_000 },
+    cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }],
+    variants: [{ id: "low" }, { id: "high" }],
+  }
+  const huge = {
+    ...paidFast,
+    id: "huge",
+    name: "Huge",
+    limit: { context: 4_000_000, output: 8_000 },
+    cost: [{ input: 10, output: 20, cache: { read: 0, write: 0 } }],
+    variants: [],
+  }
+  const pool = modelPool([smart, huge])
+
+  function profile(value: number): ModelProfile {
+    return {
+      model: "",
+      name: "",
+      skills: { coding: { value, confidence: 1, evidence: [] } },
+      overall: value,
+      confidence: 1,
+      sources: ["tracker"],
+    }
+  }
+
+  const profiles = new Map([
+    ["paid-provider/smart", profile(0.55)],
+    ["paid-provider/huge", profile(0.5)],
+  ])
+
+  it("prefers benchmarked capability when context is clamped", () => {
+    const chosen = pickModel(
+      pool,
+      { tools: true, skills: { coding: 1 } },
+      {
+        profile: "balanced",
+        scoring: {
+          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 1, context: 5, cost: 0 },
+          contextClamp: 200_000,
+          profiles,
+          now: 0,
+        },
+      },
+    )
+    expect(chosen?.id).toBe("smart")
+  })
+
+  it("lets a 4M window win once the clamp is raised", () => {
+    const chosen = pickModel(
+      pool,
+      { tools: true, skills: { coding: 1 } },
+      {
+        profile: "balanced",
+        scoring: {
+          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 1, context: 5, cost: 0 },
+          contextClamp: 4_000_000,
+          profiles,
+          now: 0,
+        },
+      },
+    )
+    expect(chosen?.id).toBe("huge")
+  })
+
+  it("never breaks the Free filter, whatever the profile says", () => {
+    const free = modelPool([freeBig])
+    const chosen = pickModel(
+      free,
+      { tools: true },
+      {
+        profile: "free",
+        scoring: {
+          profiles: new Map([["free-provider/free-big", profile(0.1)]]),
+          now: 0,
+        },
+      },
+    )
+    expect(chosen?.id).toBe("free-big")
+    expect(
+      pickModel(
+        pool,
+        { tools: true },
+        {
+          profile: "free",
+          scoring: { profiles, now: 0 },
+        },
+      ),
+    ).toBeUndefined()
+  })
+
+  it("picks the effort variant the role deserves", () => {
+    const model = required(toAutoModel(smart))
+    expect(variantFor(model, { skills: { reasoning: 0.9 } })).toBe("high")
+    expect(variantFor(model, { skills: { instruction: 0.1 } })).toBe("low")
+    expect(variantFor(model, { skills: { reasoning: 0.9 } }, false)).toBeUndefined()
+    expect(variantFor(required(toAutoModel(huge)), { skills: { reasoning: 0.9 } })).toBeUndefined()
   })
 })

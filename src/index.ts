@@ -1,4 +1,6 @@
 import { Plugin } from "@opencode/plugin"
+import type { IdentityModel } from "./auto/bench/identity"
+import { ALL_SOURCES, startAutoBench } from "./auto/bench/service"
 import { budgetDecision, estimateTaskCost } from "./auto/budget"
 import { calibrate } from "./auto/calibration-service"
 import { worktreeCommitter } from "./auto/commit"
@@ -7,11 +9,12 @@ import { evaluate } from "./auto/evaluate-service"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
-import { rankModels } from "./auto/models"
+import { type AutoModel, rankModels } from "./auto/models"
 import { createPlanStore, planTool } from "./auto/plan-tool"
 import { applyPolicy, bestOfNCount, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoPruning } from "./auto/prune"
-import { AUTO_AGENTS, allowedModels, startAutoAgents } from "./auto/roles"
+import { AUTO_AGENTS, allowedModels, type RoutingFor, startAutoAgents } from "./auto/roles"
+import { weightsFromList } from "./auto/scoring"
 import { delegateTool, startAutoTools } from "./auto/tools"
 import { startAutoTrace } from "./auto/trace"
 import type { PortableTransfer } from "./portable/format"
@@ -38,6 +41,32 @@ export default Plugin.define({
       home: process.env.USERPROFILE ?? process.env.HOME,
     })
     void autoTrace.sweep()
+
+    // Public benchmark data, cached locally. Nothing is fetched unless a
+    // refresh is asked for and the benchmarks setting is on.
+    const autoBench = startAutoBench({ storage: context.storage })
+    const identityCatalog = (pool: readonly AutoModel[]): IdentityModel[] =>
+      pool.map((model) => ({
+        ref: `${model.providerID}/${model.id}`,
+        name: model.name,
+        ...(model.family ? { family: model.family } : {}),
+      }))
+    const benchSources = () =>
+      new Set(ALL_SOURCES.filter((id) => autoPolicy.benchmarkSources[id] !== false))
+    const benchPolicy = () => ({
+      enabled: autoPolicy.benchmarks === "auto",
+      days: autoPolicy.benchmarkDays,
+      sources: benchSources(),
+    })
+    const routingFor: RoutingFor = (pool) => ({
+      ...(autoPolicy.benchmarks === "auto"
+        ? { profiles: autoBench.routing(identityCatalog(pool), benchSources()) }
+        : {}),
+      speed: autoPolicy.modelSpeed,
+      weights: weightsFromList(autoPolicy.routingWeights),
+      contextClamp: autoPolicy.contextClamp,
+      variantRouting: autoPolicy.variantRouting,
+    })
 
     const autoAgents = startAutoAgents(context)
     const autoPlans = createPlanStore()
@@ -78,11 +107,13 @@ export default Plugin.define({
           const definition = AUTO_AGENTS.find((entry) => entry.id === `auto-${role}`)
           if (!definition) return []
           const pool = autoAgents.models()
+          const routing = routingFor(pool)
           const ranked = rankModels(pool, definition.need, {
             profile: autoPolicy.profile,
             allowed: allowedModels(pool, autoPolicy).map(
               (model) => `${model.providerID}/${model.id}`,
             ),
+            ...(routing ? { scoring: routing } : {}),
           })
           // Weakest first: the router's order is best first, so reverse it by
           // giving the top model the highest quality.
@@ -132,7 +163,8 @@ export default Plugin.define({
       configure: async (input) => {
         const started = Date.now()
         autoPolicy = applyPolicy(autoPolicy, input)
-        await autoAgents.apply(autoPolicy)
+        if (autoPolicy.benchmarks === "auto") await autoBench.load()
+        await autoAgents.apply(autoPolicy, routingFor)
         await autoTools.apply(autoPolicy.enabled)
         autoTrace.span({
           turn: "auto",
@@ -195,6 +227,32 @@ export default Plugin.define({
           output: JSON.stringify(
             report.results.map((result) => ({ id: result.id, passed: result.passed })),
           ),
+        })
+        return report
+      },
+      benchmarks: async (input) => {
+        const { refresh } = input as { refresh?: boolean }
+        const started = Date.now()
+        await autoBench.load()
+        const report = await autoBench.refresh({
+          force: refresh === true,
+          catalog: identityCatalog(autoAgents.models()),
+          policy: benchPolicy(),
+        })
+        // New profiles can change every role's model.
+        await autoAgents.apply(autoPolicy, routingFor)
+        autoTrace.span({
+          turn: "auto",
+          id: `benchmarks-${started}`,
+          name: "auto.benchmarks",
+          kind: "model",
+          status: "ok",
+          durationMs: Date.now() - started,
+          attributes: {
+            "auto.profiles": report.profiles,
+            "auto.coverage": report.coverage,
+            "auto.sources": report.sources.filter((source) => source.ok).length,
+          },
         })
         return report
       },
@@ -339,6 +397,7 @@ export default Plugin.define({
       await autoHistory?.dispose()
       await autoPruning.dispose()
       await autoTrace.dispose()
+      autoBench.dispose()
       await autoTools.dispose()
       await autoAgents.dispose()
       await quota.dispose()
