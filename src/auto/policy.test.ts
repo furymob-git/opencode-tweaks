@@ -6,6 +6,7 @@ describe("auto policy", () => {
     expect(defaultPolicy()).toEqual({
       enabled: false,
       profile: "balanced",
+      conductorModel: "auto",
       planFirst: "auto",
       maxParallel: "auto",
       bestOfN: "auto",
@@ -26,6 +27,7 @@ describe("auto policy", () => {
     const next = applyPolicy(defaultPolicy(), {
       enabled: true,
       profile: "free",
+      conductorModel: "auto",
       planFirst: "always",
       maxParallel: 2,
       bestOfN: "auto",
@@ -44,6 +46,7 @@ describe("auto policy", () => {
     expect(next).toEqual({
       enabled: true,
       profile: "free",
+      conductorModel: "auto",
       planFirst: "always",
       maxParallel: 2,
       bestOfN: "auto",
@@ -75,6 +78,7 @@ describe("auto policy", () => {
     const current = {
       enabled: true,
       profile: "result",
+      conductorModel: "auto",
       planFirst: "never",
       maxParallel: 4,
       bestOfN: "auto",
@@ -104,6 +108,11 @@ describe("auto policy", () => {
     expect(applyPolicy(defaultPolicy(), { bestOfN: "2" }).bestOfN).toBe(2)
     expect(applyPolicy(defaultPolicy(), { bestOfN: "off" }).bestOfN).toBe("off")
     expect(applyPolicy(defaultPolicy(), { bestOfN: 7 }).bestOfN).toBe("auto")
+  })
+
+  it("parses the conductor model choice", () => {
+    expect(applyPolicy(defaultPolicy(), { conductorModel: "manual" }).conductorModel).toBe("manual")
+    expect(applyPolicy(defaultPolicy(), { conductorModel: "bogus" }).conductorModel).toBe("auto")
   })
 
   it("bounds the repair rounds", () => {

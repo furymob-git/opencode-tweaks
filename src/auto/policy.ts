@@ -6,11 +6,14 @@ export type ParallelSetting = "auto" | 1 | 2 | 3 | 4 | 5 | 6
 export type SubagentHistory = "keep" | "archive"
 export type WorktreeSetting = "auto" | "always" | "off"
 export type BestOfNSetting = "auto" | "off" | 2 | 3
+export type ConductorModel = "auto" | "manual"
 
 /** What the TUI last told the server about Auto. */
 export interface AutoPolicy {
   readonly enabled: boolean
   readonly profile: AutoProfile
+  /** Whether the conductor gets a routed model or keeps the user's /model. */
+  readonly conductorModel: ConductorModel
   readonly planFirst: PlanFirst
   readonly maxParallel: ParallelSetting
   readonly bestOfN: BestOfNSetting
@@ -34,6 +37,7 @@ export function defaultPolicy(): AutoPolicy {
   return {
     enabled: false,
     profile: "balanced",
+    conductorModel: "auto",
     planFirst: "auto",
     maxParallel: "auto",
     bestOfN: "auto",
@@ -66,6 +70,10 @@ function booleanValue(value: unknown, fallback: boolean): boolean {
 
 function planFirstValue(value: unknown, fallback: PlanFirst): PlanFirst {
   return value === "auto" || value === "always" || value === "never" ? value : fallback
+}
+
+function conductorValue(value: unknown, fallback: ConductorModel): ConductorModel {
+  return value === "auto" || value === "manual" ? value : fallback
 }
 
 function parallelValue(value: unknown, fallback: ParallelSetting): ParallelSetting {
@@ -103,6 +111,7 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
   return {
     enabled: booleanValue(value.enabled, current.enabled),
     profile: isAutoProfile(value.profile) ? value.profile : current.profile,
+    conductorModel: conductorValue(value.conductorModel, current.conductorModel),
     planFirst: planFirstValue(value.planFirst, current.planFirst),
     maxParallel: parallelValue(value.maxParallel, current.maxParallel),
     bestOfN: bestOfNValue(value.bestOfN, current.bestOfN),

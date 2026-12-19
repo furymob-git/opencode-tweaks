@@ -90,6 +90,7 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
     const input = {
       enabled: setting("enabled") === true,
       profile: String(setting("profile")),
+      conductorModel: String(setting("conductorModel")),
       planFirst: String(setting("planFirst")),
       maxParallel: String(setting("maxParallel")),
       bestOfN: String(setting("bestOfN")),

@@ -206,6 +206,7 @@ function upsert(
   definition: AutoAgentDefinition,
   model: AutoModel | undefined,
   hidden: boolean,
+  clearModel = false,
 ): void {
   editor.update(definition.id, (agent) => {
     if (!agent) return
@@ -223,18 +224,34 @@ function upsert(
     agent.steps = definition.steps
     if (model) {
       agent.model = { providerID: model.providerID, id: model.id }
+    } else if (clearModel) {
+      agent.model = undefined
     }
   })
 }
 
 /** Writes the team into the editor, or removes it when Auto is off. */
-export function applyTeam(editor: AutoAgentEditor, team: AutoTeam, enabled: boolean): void {
+export function applyTeam(
+  editor: AutoAgentEditor,
+  team: AutoTeam,
+  enabled: boolean,
+  conductor: "auto" | "manual" = "auto",
+): void {
   for (const definition of AUTO_AGENTS) {
     if (!enabled) {
       editor.remove(definition.id)
       continue
     }
-    upsert(editor, definition, team.get(definition.id), definition.hidden)
+    // Manual keeps the user's own /model choice: the conductor gets no model
+    // and a previously assigned one is cleared. The roles stay routed.
+    const manual = definition.id === "auto" && conductor === "manual"
+    upsert(
+      editor,
+      definition,
+      manual ? undefined : team.get(definition.id),
+      definition.hidden,
+      manual,
+    )
   }
 }
 
@@ -282,7 +299,7 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
     team = resolveTeam(pool, policy)
 
     registration = await context.agent.transform((editor) => {
-      applyTeam(editor, team, policy.enabled)
+      applyTeam(editor, team, policy.enabled, policy.conductorModel)
     })
   }
 

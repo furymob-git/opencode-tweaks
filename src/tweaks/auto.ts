@@ -101,6 +101,17 @@ export const autoTweak = defineTweak({
       default: "archive",
     },
     {
+      id: "conductorModel",
+      title: "Conductor model",
+      description:
+        "Auto picks the conductor's model from the pool. Manual keeps the model you chose with /model. The role subagents are always routed.",
+      category: "Models",
+      kind: "select",
+      values: ["auto", "manual"],
+      labels: ["Auto", "Manual"],
+      default: "auto",
+    },
+    {
       id: "modelPool",
       title: "Models",
       description:
