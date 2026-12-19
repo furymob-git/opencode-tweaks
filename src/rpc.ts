@@ -276,6 +276,9 @@ export const Auto = Rpc.define({
         properties: {
           role: { type: "string" },
           title: { type: "string" },
+          profile: { type: "string" },
+          contextTarget: { type: "number" },
+          variantRouting: { type: "boolean" },
           entries: {
             type: "array",
             items: {
@@ -292,6 +295,9 @@ export const Auto = Rpc.define({
                 reasoning: { type: "boolean" },
                 variants: { type: "number" },
                 speed: { type: "number" },
+                variant: { type: "string" },
+                effort: { type: "number" },
+                chosen: { type: "boolean" },
               },
               required: [
                 "model",
@@ -305,12 +311,15 @@ export const Auto = Rpc.define({
                 "reasoning",
                 "variants",
                 "speed",
+                "variant",
+                "effort",
+                "chosen",
               ],
               additionalProperties: false,
             },
           },
         },
-        required: ["role", "title", "entries"],
+        required: ["role", "title", "profile", "contextTarget", "variantRouting", "entries"],
         additionalProperties: false,
       } as const,
     },

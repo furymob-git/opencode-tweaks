@@ -9,12 +9,19 @@ import { evaluate } from "./auto/evaluate-service"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
-import { type AutoModel, isFreeModel, modelPrice, rankModelScores, rankModels } from "./auto/models"
+import {
+  type AutoModel,
+  isFreeModel,
+  modelPrice,
+  rankModelScores,
+  rankModels,
+  variantFor,
+} from "./auto/models"
 import { createPlanStore, planTool } from "./auto/plan-tool"
 import { applyPolicy, bestOfNCount, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoPruning } from "./auto/prune"
 import { AUTO_AGENTS, allowedModels, type RoutingFor, startAutoAgents } from "./auto/roles"
-import { weightsFromList } from "./auto/scoring"
+import { CONTEXT_CENTER, desiredEffort, weightsFromList } from "./auto/scoring"
 import { delegateTool, startAutoTools } from "./auto/tools"
 import { startAutoTrace } from "./auto/trace"
 import type { PortableTransfer } from "./portable/format"
@@ -243,10 +250,15 @@ export default Plugin.define({
           ),
           ...(routing ? { scoring: routing } : {}),
         })
+        const teamModel = autoAgents.team().get(definition.id)
+        const effort = desiredEffort(definition.need.skills)
 
         return {
           role: definition.id,
           title: definition.title,
+          profile: autoPolicy.profile,
+          contextTarget: definition.need.contextTarget ?? CONTEXT_CENTER,
+          variantRouting: autoPolicy.variantRouting,
           entries: scores.slice(0, 80).map((entry) => {
             const price = modelPrice(entry.model, 0)
             return {
@@ -266,6 +278,12 @@ export default Plugin.define({
               reasoning: entry.model.reasoning,
               variants: entry.model.variants.length,
               speed: autoPolicy.modelSpeed[`${entry.model.providerID}/${entry.model.id}`] ?? 0,
+              variant: variantFor(entry.model, definition.need, autoPolicy.variantRouting) ?? "",
+              effort,
+              chosen:
+                teamModel !== undefined &&
+                teamModel.providerID === entry.model.providerID &&
+                teamModel.id === entry.model.id,
             }
           }),
         }
