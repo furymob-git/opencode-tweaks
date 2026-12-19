@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  compactModelName,
   isAutoActive,
   peekLines,
   roleOf,
   SPINNER,
   shortModel,
+  shortTitle,
   spinnerFrame,
   type TeamNode,
   teamCounts,
@@ -15,6 +17,7 @@ import {
   teamSummary,
   titleRole,
   toTeamSession,
+  variantOf,
 } from "./team-state"
 
 const now = 1_800_000_000_000
@@ -165,6 +168,22 @@ describe("team groups", () => {
     expect(titleRole("worker")).toBe("Worker")
     expect(titleRole("integrator")).toBe("Integrator")
     expect(titleRole("")).toBe("")
+  })
+
+  it("compacts a model name and hides the default variant", () => {
+    expect(compactModelName("SubQ Savant 1.4 Free", 14)).toBe("SubQ Savant 1…")
+    expect(compactModelName("Short", 14)).toBe("Short")
+    expect(compactModelName("  Spaced   name ", 20)).toBe("Spaced name")
+    expect(variantOf({ variant: "default" })).toBeUndefined()
+    expect(variantOf({ variant: " max " })).toBe("max")
+    expect(variantOf(undefined)).toBeUndefined()
+  })
+
+  it("shortens a task title without its role prefix", () => {
+    expect(shortTitle("worker: Fix the sidebar gap", 12)).toBe("Fix the sid…")
+    expect(shortTitle("worker:", 12)).toBeUndefined()
+    expect(shortTitle(undefined, 12)).toBeUndefined()
+    expect(shortTitle("worker: Tiny", 12)).toBe("Tiny")
   })
 
   it("animates through every spinner frame and wraps both ways", () => {

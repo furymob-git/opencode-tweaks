@@ -6,11 +6,13 @@ import { composerAgent } from "./model-note"
 import type { SettingsStore } from "./settings"
 import { openTeamRanking } from "./team-ranking-page"
 import {
+  compactModelName,
   isAutoActive,
   peekLines,
   readTeam,
   roleOf,
   shortModel,
+  shortTitle,
   spinnerFrame,
   teamFamily,
   teamGroups,
@@ -18,6 +20,7 @@ import {
   teamRows,
   teamSummary,
   titleRole,
+  variantOf,
 } from "./team-state"
 
 /** The name the detail panel registers under in the session panel slot. */
@@ -71,6 +74,15 @@ export function TeamPanel(props: {
   const header = createMemo(() => teamSummary(nodes(), now()))
   const agents = createMemo(() => props.context.data.location.agent.list() ?? [])
   const roster = createMemo(() => teamRoster(agents()))
+  const modelNames = createMemo(
+    () =>
+      new Map(
+        (props.context.data.location.model.list() ?? []).map((entry) => [
+          `${entry.providerID}/${entry.id}`,
+          entry.name,
+        ]),
+      ),
+  )
   const groups = createMemo(() => teamGroups(rows()))
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set<string>())
   const [spin, setSpin] = createSignal(0)
@@ -98,6 +110,21 @@ export function TeamPanel(props: {
       return next
     })
   const marker = (running: boolean) => (running ? spinnerFrame(spin()) : "○")
+
+  /** The catalog's display name for a model, falling back to its ID. */
+  const modelName = (model: { providerID: string; id: string } | undefined) =>
+    model ? (modelNames().get(`${model.providerID}/${model.id}`) ?? model.id) : undefined
+
+  /** One narrow column: compact name, then the variant when it is meaningful. */
+  const modelText = (
+    model: { providerID: string; id: string; variant?: string } | undefined,
+    max = 13,
+  ): string => {
+    const name = modelName(model)
+    if (!name) return "-"
+    const variant = variantOf(model)
+    return `${compactModelName(name, max)}${variant ? ` ${variant}` : ""}`
+  }
   // The panel shows before the first message: the composer's live selection
   // already says whether the user sits on Auto.
   const autoActive = createMemo(() => {
@@ -143,7 +170,7 @@ export function TeamPanel(props: {
                     <box flexDirection="row" gap={1} onMouseUp={() => inspect(role.id)}>
                       <text fg={theme().text.muted}>○</text>
                       <text fg={theme().text.base}>{titleRole(role.role)}</text>
-                      <text fg={theme().text.muted}>{shortModel(role.model)}</text>
+                      <text fg={theme().text.muted}>{modelText(role.model, 16)}</text>
                     </box>
                   )}
                 </For>
@@ -174,7 +201,7 @@ export function TeamPanel(props: {
                   </box>
                   <Show when={isOpen(group.id)}>
                     <For each={group.rows.slice(0, 8)}>
-                      {(row) => (
+                      {(row, index) => (
                         <box
                           paddingLeft={2}
                           flexDirection="row"
@@ -191,8 +218,19 @@ export function TeamPanel(props: {
                           >
                             {marker(row.status === "running")}
                           </text>
-                          <text fg={theme().text.base}>{shortModel(row.model)}</text>
-                          <text fg={theme().text.muted}>{row.id.slice(-6)}</text>
+                          <box width={13} flexShrink={0}>
+                            <text fg={theme().text.base} wrapMode="none">
+                              {compactModelName(modelName(row.model) ?? "-", 13)}
+                            </text>
+                          </box>
+                          <Show when={variantOf(row.model)}>
+                            <text fg={theme().text.muted}>{variantOf(row.model)}</text>
+                          </Show>
+                          <box flexGrow={1} flexDirection="row" justifyContent="flex-end">
+                            <text fg={theme().text.muted} wrapMode="none">
+                              {shortTitle(row.title) ?? `#${index() + 1}`}
+                            </text>
+                          </box>
                         </box>
                       )}
                     </For>
