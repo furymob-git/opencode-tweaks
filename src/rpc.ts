@@ -262,6 +262,58 @@ export const Auto = Rpc.define({
         additionalProperties: false,
       } as const,
     },
+    ranking: {
+      input: {
+        type: "object",
+        properties: {
+          role: { type: "string" },
+        },
+        required: ["role"],
+        additionalProperties: false,
+      } as const,
+      output: {
+        type: "object",
+        properties: {
+          role: { type: "string" },
+          title: { type: "string" },
+          entries: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                model: { type: "string" },
+                name: { type: "string" },
+                provider: { type: "string" },
+                total: { type: "number" },
+                parts: { type: "object", additionalProperties: { type: "number" } },
+                context: { type: "number" },
+                price: { type: "number" },
+                free: { type: "boolean" },
+                reasoning: { type: "boolean" },
+                variants: { type: "number" },
+                speed: { type: "number" },
+              },
+              required: [
+                "model",
+                "name",
+                "provider",
+                "total",
+                "parts",
+                "context",
+                "price",
+                "free",
+                "reasoning",
+                "variants",
+                "speed",
+              ],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["role", "title", "entries"],
+        additionalProperties: false,
+      } as const,
+    },
     benchmarks: {
       input: {
         type: "object",

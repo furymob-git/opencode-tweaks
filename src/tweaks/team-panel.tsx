@@ -4,6 +4,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { autoSetting, autoTweak } from "./auto"
 import { composerAgent } from "./model-note"
 import type { SettingsStore } from "./settings"
+import { openTeamRanking } from "./team-ranking-dialog"
 import {
   isAutoActive,
   peekLines,
@@ -90,18 +91,28 @@ export function TeamPanel(props: {
     })
   })
 
+  const inspect = (id: string) => {
+    void openTeamRanking(props.context, id).catch((error) => {
+      props.context.ui.toast.show({
+        variant: "error",
+        title: "Auto",
+        message: error instanceof Error ? error.message : String(error),
+      })
+    })
+  }
+
   return (
     <Show when={enabled() && (autoActive() || rows().length > 0)}>
       <box flexDirection="column">
         <box flexDirection="row" onMouseUp={() => setCollapsed((value) => !value)}>
           <text attributes={TextAttributes.BOLD} fg={theme().text.base}>
-            {collapsed() ? "▶" : "▼"} Auto
+            {collapsed() ? "▶" : "▼"} Agents
           </text>
-          <text fg={theme().text.muted}>
-            {rows().length > 0
-              ? ` · ${header().running} running · ${header().idle} done · ${header().elapsed}`
-              : " · idle"}
-          </text>
+          <Show when={rows().length > 0}>
+            <text fg={theme().text.muted}>
+              {` · ${header().running} running · ${header().idle} done · ${header().elapsed}`}
+            </text>
+          </Show>
         </box>
         <Show when={!collapsed()}>
           <Show
@@ -110,7 +121,7 @@ export function TeamPanel(props: {
               <box flexDirection="column">
                 <For each={roster()}>
                   {(role) => (
-                    <box flexDirection="row" gap={1}>
+                    <box flexDirection="row" gap={1} onMouseUp={() => inspect(role.id)}>
                       <text fg={theme().text.muted}>○</text>
                       <text fg={theme().text.base}>{role.role}</text>
                       <text fg={theme().text.muted}>{shortModel(role.model)}</text>

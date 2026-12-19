@@ -9,7 +9,7 @@ import { evaluate } from "./auto/evaluate-service"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
-import { type AutoModel, rankModels } from "./auto/models"
+import { type AutoModel, isFreeModel, modelPrice, rankModelScores, rankModels } from "./auto/models"
 import { createPlanStore, planTool } from "./auto/plan-tool"
 import { applyPolicy, bestOfNCount, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoPruning } from "./auto/prune"
@@ -228,6 +228,47 @@ export default Plugin.define({
           ),
         })
         return report
+      },
+      ranking: async (input) => {
+        const { role } = input as { role?: string }
+        const definition = AUTO_AGENTS.find((entry) => entry.id === role)
+        if (!definition) return { role: role ?? "", title: "", entries: [] }
+
+        const pool = autoAgents.models()
+        const routing = routingFor(pool)
+        const scores = rankModelScores(pool, definition.need, {
+          profile: autoPolicy.profile,
+          allowed: allowedModels(pool, autoPolicy).map(
+            (model) => `${model.providerID}/${model.id}`,
+          ),
+          ...(routing ? { scoring: routing } : {}),
+        })
+
+        return {
+          role: definition.id,
+          title: definition.title,
+          entries: scores.slice(0, 80).map((entry) => {
+            const price = modelPrice(entry.model, 0)
+            return {
+              model: `${entry.model.providerID}/${entry.model.id}`,
+              name: entry.model.name,
+              provider: entry.model.providerID,
+              total: Number(entry.total.toFixed(3)),
+              parts: Object.fromEntries(
+                Object.entries(entry.parts).map(([factor, value]) => [
+                  factor,
+                  Number(value.toFixed(3)),
+                ]),
+              ),
+              context: entry.model.context,
+              price: price ? price.input + price.output : 0,
+              free: isFreeModel(entry.model),
+              reasoning: entry.model.reasoning,
+              variants: entry.model.variants.length,
+              speed: autoPolicy.modelSpeed[`${entry.model.providerID}/${entry.model.id}`] ?? 0,
+            }
+          }),
+        }
       },
       benchmarks: async (input) => {
         const { refresh } = input as { refresh?: boolean }
