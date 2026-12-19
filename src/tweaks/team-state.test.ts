@@ -14,6 +14,7 @@ import {
   teamCounts,
   teamFamily,
   teamGroups,
+  teamLines,
   teamRoster,
   teamRows,
   teamSummary,
@@ -165,6 +166,25 @@ describe("team groups", () => {
     ])
     expect(groups.map((group) => group.rows.map((row) => row.id))).toEqual([["a", "b"], ["c"]])
     expect(groups[0]?.model).toEqual({ providerID: "p", id: "m" })
+  })
+
+  it("lists every roster role once and appends a group missing from it", () => {
+    const roster = [
+      { id: "auto-scout", role: "scout", model: { providerID: "p", id: "m" } },
+      { id: "auto-worker", role: "worker" },
+    ]
+    const groups = teamGroups([
+      node({ id: "a", agent: "auto-worker" }),
+      node({ id: "b", agent: "auto-reviewer" }),
+    ])
+    const lines = teamLines(roster, groups)
+
+    expect(lines.map((line) => [line.id, line.group?.rows.length ?? 0])).toEqual([
+      ["auto-scout", 0],
+      ["auto-worker", 1],
+      ["auto-reviewer", 1],
+    ])
+    expect(lines[0]?.model).toEqual({ providerID: "p", id: "m" })
   })
 
   it("does not share a model when the variants differ", () => {
