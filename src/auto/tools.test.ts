@@ -65,7 +65,6 @@ describe("auto tools", () => {
         modelFor: () => undefined,
         budget: async () => ({
           cap: 0.1,
-          remainingToday: 0.1,
           quotaFactor: 1,
           reason: "daily budget exhausted",
         }),
@@ -86,7 +85,7 @@ describe("auto tools", () => {
     const tool = delegateTool(context, {
       agentFor: (role) => `auto-${role}`,
       modelFor: () => undefined,
-      budget: async () => ({ cap: 5, remainingToday: 5, quotaFactor: 1 }),
+      budget: async () => ({ cap: 5, quotaFactor: 1 }),
       estimateFor: () => 1,
     })
 
@@ -100,7 +99,7 @@ describe("auto tools", () => {
     const tool = delegateTool(context, {
       agentFor: (role) => `auto-${role}`,
       modelFor: () => undefined,
-      budget: async () => ({ cap: 2, remainingToday: 2, quotaFactor: 1, reason: "turn cap" }),
+      budget: async () => ({ cap: 2, quotaFactor: 1, reason: "turn cap" }),
       estimateFor: () => 1,
       candidatesFor: () => 3,
     })
