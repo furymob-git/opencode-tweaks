@@ -253,7 +253,7 @@ export function TeamPanel(props: {
                             >
                               {marker(row.status === "running")}
                             </text>
-                            <box width={4} flexShrink={0}>
+                            <box width={4} flexShrink={0} justifyContent="flex-end">
                               <text fg={theme().text.muted}>
                                 {`#${rowRanks().get(row.id) ?? "?"}`}
                               </text>
