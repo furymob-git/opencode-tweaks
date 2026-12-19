@@ -17,6 +17,7 @@ import {
   spinnerFrame,
   teamFamily,
   teamGroups,
+  teamLines,
   teamRoster,
   teamRows,
   teamSummary,
@@ -95,6 +96,7 @@ export function TeamPanel(props: {
     ),
   )
   const groups = createMemo(() => teamGroups(rows()))
+  const lines = createMemo(() => teamLines(roster(), groups()))
   // Absolute, creation-ordered numbers: a subagent keeps its number when
   // another one starts, and identical task titles still differ.
   const rowRanks = createMemo(() => {
@@ -182,105 +184,98 @@ export function TeamPanel(props: {
           </Show>
         </box>
         <Show when={!collapsed()}>
-          <Show
-            when={rows().length > 0}
-            fallback={
-              <box flexDirection="column">
-                <For each={roster()}>
-                  {(role) => (
-                    <box flexDirection="row" gap={1} onMouseUp={() => inspect(role.id)}>
-                      <text fg={theme().text.muted}>○</text>
-                      <text fg={theme().text.base}>{titleRole(role.role)}</text>
-                      <text fg={theme().text.muted}>{modelText(role.model, 16)}</text>
-                    </box>
-                  )}
-                </For>
-                <Show when={roster().length === 0}>
-                  <text fg={theme().text.muted}>No roles registered.</text>
-                </Show>
-              </box>
-            }
-          >
-            <For each={groups()}>
-              {(group) => {
-                const shownRows = group.rows.slice(0, 8)
+          <For each={lines()}>
+            {(line) => {
+              const group = line.group
+              if (!group) {
                 return (
-                  <box flexDirection="column">
-                    <box
-                      flexDirection="row"
-                      gap={1}
-                      justifyContent="space-between"
-                      onMouseUp={() => toggleGroup(group.id)}
-                    >
-                      <box flexDirection="row" gap={1}>
-                        <text
-                          fg={
-                            group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
-                          }
-                        >
-                          {marker(group.running > 0)}
-                        </text>
-                        <text fg={theme().text.base}>{titleRole(group.role)}</text>
-                        <Show when={group.rows.length > 1}>
-                          <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
-                        </Show>
-                      </box>
-                      <box flexDirection="row" gap={1}>
-                        <text fg={theme().text.muted} wrapMode="none">
-                          {group.model
-                            ? compactModelName(modelName(group.model) ?? "-", 16)
-                            : "mixed"}
-                        </text>
-                        <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
-                      </box>
-                    </box>
-                    <Show when={isOpen(group.id)}>
-                      <For each={shownRows}>
-                        {(row) => (
-                          <box
-                            paddingLeft={2}
-                            flexDirection="row"
-                            gap={1}
-                            onMouseUp={() => props.view.open(row.id)}
-                            onMouseDown={() => props.view.select(row.id)}
-                          >
-                            <text
-                              fg={
-                                row.status === "running"
-                                  ? theme().text.feedback.info.base
-                                  : theme().text.muted
-                              }
-                            >
-                              {marker(row.status === "running")}
-                            </text>
-                            <box flexGrow={1} flexDirection="row">
-                              <text fg={theme().text.muted} wrapMode="none">
-                                {shortTitle(row.title, group.model ? 25 : 12) ?? "-"}
-                              </text>
-                            </box>
-                            <Show when={!group.model}>
-                              <text fg={theme().text.base} wrapMode="none">
-                                {compactModelName(modelName(row.model) ?? "-", 12)}
-                              </text>
-                            </Show>
-                            <box width={5} flexShrink={0} justifyContent="flex-end">
-                              <text fg={theme().text.muted}>
-                                {`#${rowRanks().get(row.id) ?? "?"}`}
-                              </text>
-                            </box>
-                          </box>
-                        )}
-                      </For>
-                      <Show when={group.rows.length > 8}>
-                        <box paddingLeft={2}>
-                          <text fg={theme().text.muted}>{`… ${group.rows.length - 8} more`}</text>
-                        </box>
-                      </Show>
-                    </Show>
+                  <box flexDirection="row" gap={1} onMouseUp={() => inspect(line.id)}>
+                    <text fg={theme().text.muted}>○</text>
+                    <text fg={theme().text.base}>{titleRole(line.role)}</text>
+                    <text fg={theme().text.muted}>{modelText(line.model, 16)}</text>
                   </box>
                 )
-              }}
-            </For>
+              }
+              const shownRows = group.rows.slice(0, 8)
+              return (
+                <box flexDirection="column">
+                  <box
+                    flexDirection="row"
+                    gap={1}
+                    justifyContent="space-between"
+                    onMouseUp={() => toggleGroup(group.id)}
+                  >
+                    <box flexDirection="row" gap={1}>
+                      <text
+                        fg={
+                          group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
+                        }
+                      >
+                        {marker(group.running > 0)}
+                      </text>
+                      <text fg={theme().text.base}>{titleRole(group.role)}</text>
+                      <Show when={group.rows.length > 1}>
+                        <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
+                      </Show>
+                    </box>
+                    <box flexDirection="row" gap={1}>
+                      <text fg={theme().text.muted} wrapMode="none">
+                        {group.model
+                          ? compactModelName(modelName(group.model) ?? "-", 16)
+                          : "mixed"}
+                      </text>
+                      <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
+                    </box>
+                  </box>
+                  <Show when={isOpen(group.id)}>
+                    <For each={shownRows}>
+                      {(row) => (
+                        <box
+                          paddingLeft={2}
+                          flexDirection="row"
+                          gap={1}
+                          onMouseUp={() => props.view.open(row.id)}
+                          onMouseDown={() => props.view.select(row.id)}
+                        >
+                          <text
+                            fg={
+                              row.status === "running"
+                                ? theme().text.feedback.info.base
+                                : theme().text.muted
+                            }
+                          >
+                            {marker(row.status === "running")}
+                          </text>
+                          <box flexGrow={1} flexDirection="row">
+                            <text fg={theme().text.muted} wrapMode="none">
+                              {shortTitle(row.title, group.model ? 25 : 12) ?? "-"}
+                            </text>
+                          </box>
+                          <Show when={!group.model}>
+                            <text fg={theme().text.base} wrapMode="none">
+                              {compactModelName(modelName(row.model) ?? "-", 12)}
+                            </text>
+                          </Show>
+                          <box width={5} flexShrink={0} justifyContent="flex-end">
+                            <text fg={theme().text.muted}>
+                              {`#${rowRanks().get(row.id) ?? "?"}`}
+                            </text>
+                          </box>
+                        </box>
+                      )}
+                    </For>
+                    <Show when={group.rows.length > 8}>
+                      <box paddingLeft={2}>
+                        <text fg={theme().text.muted}>{`… ${group.rows.length - 8} more`}</text>
+                      </box>
+                    </Show>
+                  </Show>
+                </box>
+              )
+            }}
+          </For>
+          <Show when={lines().length === 0}>
+            <text fg={theme().text.muted}>No roles registered.</text>
           </Show>
         </Show>
       </box>

@@ -290,6 +290,40 @@ export function shortTitle(title: string | undefined, max = 12): string | undefi
   return flat.length <= max ? flat : `${flat.slice(0, Math.max(1, max - 1))}…`
 }
 
+/** A rendered line: a configured role, with its sessions when it has any. */
+export interface TeamLine {
+  readonly id: string
+  readonly role: string
+  readonly group?: TeamGroup
+  readonly model?: { providerID: string; id: string; variant?: string }
+}
+
+/**
+ * The roster and the live groups merged: every configured role appears once,
+ * in team order, with its sessions when it has any, and a group missing from
+ * the roster is appended. Unused roles stay listed as idle instead of
+ * disappearing until their first subagent.
+ */
+export function teamLines(roster: readonly TeamRole[], groups: readonly TeamGroup[]): TeamLine[] {
+  const remaining = new Map(groups.map((group) => [group.id, group]))
+  const lines: TeamLine[] = []
+
+  for (const role of roster) {
+    const group = remaining.get(role.id)
+    remaining.delete(role.id)
+    lines.push({
+      id: role.id,
+      role: role.role,
+      ...(group ? { group } : {}),
+      ...(role.model ? { model: role.model } : {}),
+    })
+  }
+  for (const group of remaining.values()) {
+    lines.push({ id: group.id, role: group.role, group })
+  }
+  return lines
+}
+
 export function teamCounts(nodes: readonly TeamNode[]): TeamCounts {
   const rows = teamRows(nodes)
   const running = rows.filter((row) => row.status === "running").length
