@@ -111,6 +111,9 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
         await context.client
           .rpc(Auto)
           .configure(input, location ? { location: { directory: location } } : undefined)
+        // The composer reads its agent list from the data store: without this,
+        // Auto only shows up in Shift+Tab after the next message.
+        context.data.location.agent.invalidate(location ? { directory: location } : undefined)
       } catch {
         // A plugin reload drops the RPC; the next turn start retries it.
       }
