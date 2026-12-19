@@ -116,6 +116,10 @@ export interface DelegateOptions {
   readonly maxEscalations?: number
   /** Best-of-N candidates for a read-only role. 1 disables it. */
   readonly candidatesFor?: (role: DelegateRole) => number
+  /** Whether a finished role is reviewed and repaired before acceptance. */
+  readonly reviewFor?: (role: DelegateRole) => boolean
+  /** Repair rounds after a review finds problems. Defaults to 3, 0 disables. */
+  readonly repairs?: number
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -303,6 +307,54 @@ export function candidateFrom(result: DelegateResult, index = 0): CandidateResul
   }
 }
 
+/**
+ * The blocking findings of a review, as a short note for the worker. A failed
+ * verdict without a specific finding still blocks, so it cannot pass silently.
+ */
+export function reviewFindings(data: unknown): string | undefined {
+  const item = record(data)
+  if (!item) return undefined
+
+  const findings = (Array.isArray(item.findings) ? item.findings : []).flatMap((finding) => {
+    const entry = record(finding)
+    if (!entry) return []
+    const severity = stringValue(entry.severity)
+    if (severity !== "blocker" && severity !== "major") return []
+
+    const where = stringValue(entry.file) ?? "?"
+    const issue = stringValue(entry.issue) ?? "issue"
+    const fix = stringValue(entry.fix)
+    return [`- [${severity}] ${where}: ${issue}${fix ? ` (fix: ${fix})` : ""}`]
+  })
+
+  if (findings.length > 0) return findings.join("\n")
+  if (stringValue(item.verdict) === "fail") {
+    return "- the reviewer rejected the work without a specific finding"
+  }
+  return undefined
+}
+
+/** What the reviewer child receives: the task, its acceptance and the report. */
+function reviewBrief(input: DelegateInput, worker: DelegateResult): string {
+  return [
+    `Review the work of ${input.role} for this task.`,
+    `Task: ${input.brief}`,
+    ...(input.acceptance ? [`Acceptance: ${input.acceptance}`] : []),
+    ...(input.files.length > 0 ? [`Owned files: ${input.files.join(", ")}`] : []),
+    ...(worker.report ? [`Worker report: ${worker.report.slice(0, 1200)}`] : []),
+    "Read the files in this workspace, check the acceptance criteria, and report only real blockers.",
+  ].join("\n")
+}
+
+/** What the worker receives to fix a review. */
+function fixBrief(findings: string, round: number): string {
+  return [
+    `A reviewer found problems with your work (repair ${round}).`,
+    findings,
+    "Fix them with the smallest correct change, run the verification commands again, and return the same JSON report.",
+  ].join("\n")
+}
+
 interface AttemptPlan {
   readonly callerSessionID: string
   readonly input: DelegateInput
@@ -312,6 +364,8 @@ interface AttemptPlan {
   readonly directory?: string
   readonly worktree?: WorktreeRef
   readonly taskBranch: string
+  /** Whether this attempt may commit its worktree. Reviews never commit. */
+  readonly commits?: boolean
 }
 
 interface AttemptOutcome {
@@ -361,7 +415,7 @@ async function runAttempt(
 
     const report = lastReport(await context.session.context({ sessionID: childID }))
 
-    if (plan.worktree && options.commit) {
+    if (plan.worktree && options.commit && plan.commits !== false) {
       const committed = await options.commit({
         directory: plan.worktree.checkout,
         branch: plan.taskBranch,
@@ -381,7 +435,7 @@ async function runAttempt(
         }
       }
       return {
-        retryable: false,
+        retryable: true,
         result: {
           sessionID: childID,
           role: plan.input.role,
@@ -440,6 +494,139 @@ export function reportFailure(data: unknown): string | undefined {
 }
 
 /**
+ * Sends another prompt to an existing child and waits for it, reusing the
+ * session so the worker keeps its context and the provider cache.
+ */
+async function continueSession(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  sessionID: string,
+  text: string,
+): Promise<{ status: "done" | "failed"; report?: string; data?: unknown; error?: string }> {
+  try {
+    await context.session.prompt({ sessionID, text })
+    const outcome = await waitFor(
+      context.session.wait({ sessionID }),
+      options.timeoutMs ?? 10 * 60_000,
+      async () => {
+        await context.session.interrupt({ sessionID }).catch(() => {})
+      },
+    )
+    if (outcome === "timeout") throw new Error("the repair timed out")
+
+    const report = lastReport(await context.session.context({ sessionID }))
+    return { status: "done", report: report?.text, data: report?.data }
+  } catch (error) {
+    return {
+      status: "failed",
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+interface RepairOutcome {
+  readonly result: DelegateResult
+  /** Set when the review still blocks after the repair rounds. */
+  readonly reason?: string
+}
+
+/**
+ * Reviews a finished worker and sends the findings back to the same session,
+ * at most `repairs` times. A passing review accepts the work and commits the
+ * fix; an exhausted loop returns a failure so escalation can take over.
+ */
+async function repairAttempt(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  base: AttemptPlan,
+  worker: DelegateResult,
+): Promise<RepairOutcome> {
+  const max = Math.max(0, Math.min(5, options.repairs ?? 3))
+  if (max === 0 || !worker.sessionID) return { result: worker }
+
+  const reviewerModel = options.modelFor("reviewer")
+  let current = worker
+  let reason: string | undefined
+  let repaired = false
+  let passed = false
+
+  for (let round = 1; round <= max; round++) {
+    const review = await runAttempt(context, options, {
+      ...base,
+      agent: options.agentFor("reviewer"),
+      ...(reviewerModel ? { model: reviewerModel } : {}),
+      input: { ...base.input, brief: reviewBrief(base.input, current) },
+      label: `${base.label} · review ${round}`,
+      commits: false,
+    })
+
+    // A review that could not run is not a verdict against the worker.
+    if (review.result.status !== "done") return { result: current }
+
+    const findings = reviewFindings(review.result.data)
+    if (!findings) {
+      passed = true
+      break
+    }
+
+    reason = findings
+    const fixed = await continueSession(
+      context,
+      options,
+      current.sessionID,
+      fixBrief(findings, round),
+    )
+    if (fixed.status !== "done") {
+      return {
+        result: { ...current, status: "failed", error: fixed.error ?? "the repair failed" },
+        reason: fixed.error,
+      }
+    }
+
+    current = { ...current, report: fixed.report, data: fixed.data }
+    repaired = true
+    reason = reportFailure(current.data) ?? reason
+  }
+
+  if (!passed) {
+    const why = reason ?? "no review passed"
+    return {
+      result: { ...current, status: "failed", error: `repairs did not fix the review: ${why}` },
+      reason: why,
+    }
+  }
+
+  // The first commit happened inside the attempt; a fix after it needs one more.
+  if (repaired && base.worktree && options.commit) {
+    const committed = await options.commit({
+      directory: base.worktree.checkout,
+      branch: base.taskBranch,
+      message: `auto: repair ${base.label}`,
+    })
+    if (committed.error) {
+      return {
+        result: {
+          ...current,
+          status: "failed",
+          error: `could not commit the repair: ${committed.error}`,
+          worktree: base.worktree.checkout,
+          branch: committed.branch,
+        },
+        reason: `could not commit the repair: ${committed.error}`,
+      }
+    }
+    current = {
+      ...current,
+      worktree: base.worktree.checkout,
+      branch: committed.branch,
+      committed: committed.committed,
+    }
+  }
+
+  return { result: current }
+}
+
+/**
  * Runs the task once, then walks up the ladder after each failure in a new
  * child session. The worktree is reused so the retry keeps the work already
  * done, and the brief carries only a short failure summary.
@@ -468,11 +655,18 @@ async function withEscalation(
       ...(model ? { model } : {}),
       label: attempts === 1 ? base.label : `${base.label} · retry ${attempts}`,
     })
-    const result: DelegateResult = { ...outcome.result, models, attempts }
+    let result: DelegateResult = { ...outcome.result, models, attempts }
 
     // A child that finished can still have failed: a blocked report or red
     // tests are an attempt failure even though the session went idle.
-    const reason = result.status === "done" ? reportFailure(result.data) : undefined
+    let reason = result.status === "done" ? reportFailure(result.data) : undefined
+
+    if (result.status === "done" && !reason && options.reviewFor?.(base.input.role)) {
+      const repair = await repairAttempt(context, options, base, result)
+      result = repair.result
+      reason = repair.reason
+    }
+
     if ((result.status === "done" && !reason) || !outcome.retryable) {
       return { result, retryable: outcome.retryable }
     }

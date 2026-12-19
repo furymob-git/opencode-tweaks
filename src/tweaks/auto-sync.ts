@@ -93,6 +93,7 @@ export function startAuto(context: Context, store: SettingsStore): AutoControlle
       planFirst: String(setting("planFirst")),
       maxParallel: String(setting("maxParallel")),
       bestOfN: String(setting("bestOfN")),
+      repairs: Number(setting("repairs")),
       subagentHistory: String(setting("subagentHistory")),
       worktrees: String(setting("worktrees")),
       pruning: setting("pruning") === "auto",

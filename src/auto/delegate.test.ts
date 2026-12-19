@@ -7,6 +7,7 @@ import {
   lastReport,
   parseDelegateInput,
   plannedCandidates,
+  reviewFindings,
   sessionDepth,
 } from "./delegate"
 
@@ -539,5 +540,109 @@ describe("escalation and best-of-N", () => {
     expect(plannedCandidates(fanOut, "worker")).toBe(1)
     expect(plannedCandidates({ ...options, candidatesFor: () => 9 }, "planner")).toBe(3)
     expect(plannedCandidates(options, "reviewer")).toBe(1)
+  })
+})
+
+describe("repair loop", () => {
+  const text = (value: unknown) => [
+    { type: "assistant", content: [{ type: "text", text: JSON.stringify(value) }] },
+  ]
+  const done = text({ status: "done", summary: "first" })
+  const fixed = text({ status: "done", summary: "fixed" })
+  const reviewFail = text({
+    verdict: "fail",
+    findings: [{ severity: "blocker", file: "a.ts", issue: "off by one", fix: "use +1" }],
+  })
+  const reviewPass = text({ verdict: "pass", findings: [] })
+
+  it("reads the blocking findings of a review", () => {
+    expect(reviewFindings({ verdict: "pass", findings: [] })).toBeUndefined()
+    expect(reviewFindings({ verdict: "fail", findings: [] })).toContain(
+      "without a specific finding",
+    )
+    expect(
+      reviewFindings({
+        verdict: "fail",
+        findings: [
+          { severity: "blocker", file: "a.ts", issue: "bug", fix: "patch" },
+          { severity: "minor", file: "b.ts", issue: "style" },
+          { severity: "major", issue: "risk" },
+        ],
+      }),
+    ).toBe("- [blocker] a.ts: bug (fix: patch)\n- [major] ?: risk")
+  })
+
+  it("sends the findings back to the same worker and commits the fix", async () => {
+    const workerReports = [done, fixed]
+    const test = harness({
+      messages: (sessionID) => {
+        if (sessionID === "child") return workerReports.shift() ?? fixed
+        return sessionID === "child-2" ? reviewFail : reviewPass
+      },
+    })
+    const commits: unknown[] = []
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        worktreeFor: () => true,
+        reviewFor: () => true,
+        repairs: 3,
+        commit: async (input) => {
+          commits.push(input)
+          return { committed: true, branch: "auto/task" }
+        },
+      },
+      "caller",
+      { role: "worker", brief: "fix the bug", title: "task", files: ["a.ts"], verify: [] },
+    )
+
+    // One worker session, two reviewer sessions, and the worker prompted twice.
+    expect(test.created).toHaveLength(3)
+    expect((test.created[1] as { agent: string }).agent).toBe("auto-reviewer")
+    expect(test.prompts).toHaveLength(4)
+    expect((test.prompts[2] as { sessionID: string }).sessionID).toBe("child")
+    expect((test.prompts[2] as { text: string }).text).toContain("off by one")
+    // The attempt commits, then the repair commits on the same branch.
+    expect(commits).toHaveLength(2)
+    expect(result).toMatchObject({ status: "done", committed: true, branch: "auto/task" })
+  })
+
+  it("fails after the repair cap instead of accepting a blocked review", async () => {
+    const test = harness({
+      messages: (sessionID) => (sessionID === "child" ? done : reviewFail),
+    })
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, reviewFor: () => true, repairs: 2 },
+      "caller",
+      { role: "worker", brief: "fix the bug", files: [], verify: [] },
+    )
+
+    // One worker prompt plus two fixes, and two reviews.
+    expect(test.prompts).toHaveLength(5)
+    expect(result.status).toBe("failed")
+    expect(result.error).toContain("repairs did not fix the review")
+  })
+
+  it("does not blame the worker when the review cannot run", async () => {
+    const test = harness({
+      messages: done,
+      wait: async (_session, index) => {
+        if (index === 1) throw new Error("reviewer crashed")
+      },
+    })
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, reviewFor: () => true, repairs: 3 },
+      "caller",
+      { role: "worker", brief: "fix the bug", files: [], verify: [] },
+    )
+
+    expect(result).toMatchObject({ status: "done", data: { summary: "first" } })
+    expect(test.prompts).toHaveLength(2)
   })
 })

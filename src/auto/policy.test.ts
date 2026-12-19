@@ -9,6 +9,7 @@ describe("auto policy", () => {
       planFirst: "auto",
       maxParallel: "auto",
       bestOfN: "auto",
+      repairs: 3,
       subagentHistory: "archive",
       worktrees: "auto",
       pruning: true,
@@ -31,6 +32,7 @@ describe("auto policy", () => {
       planFirst: "always",
       maxParallel: 2,
       bestOfN: "auto",
+      repairs: 3,
       subagentHistory: "keep",
       worktrees: "always",
       pruning: false,
@@ -51,6 +53,7 @@ describe("auto policy", () => {
       planFirst: "always",
       maxParallel: 2,
       bestOfN: "auto",
+      repairs: 3,
       subagentHistory: "keep",
       worktrees: "always",
       pruning: false,
@@ -84,6 +87,7 @@ describe("auto policy", () => {
       planFirst: "never",
       maxParallel: 4,
       bestOfN: "auto",
+      repairs: 3,
       subagentHistory: "archive",
       worktrees: "auto",
       pruning: true,
@@ -112,6 +116,13 @@ describe("auto policy", () => {
     expect(applyPolicy(defaultPolicy(), { bestOfN: "2" }).bestOfN).toBe(2)
     expect(applyPolicy(defaultPolicy(), { bestOfN: "off" }).bestOfN).toBe("off")
     expect(applyPolicy(defaultPolicy(), { bestOfN: 7 }).bestOfN).toBe("auto")
+  })
+
+  it("bounds the repair rounds", () => {
+    expect(applyPolicy(defaultPolicy(), { repairs: 5 }).repairs).toBe(5)
+    expect(applyPolicy(defaultPolicy(), { repairs: 0 }).repairs).toBe(0)
+    expect(applyPolicy(defaultPolicy(), { repairs: 9 }).repairs).toBe(3)
+    expect(applyPolicy(defaultPolicy(), { repairs: "two" }).repairs).toBe(3)
   })
 
   it("fans out only read-only roles and only when the profile pays for quality", () => {
