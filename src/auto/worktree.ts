@@ -1,3 +1,4 @@
+import { existsSync, lstatSync, readdirSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 /** The worktree calls Auto uses, declared structurally. */
@@ -19,10 +20,14 @@ export interface WorktreeContext {
 }
 
 export interface WorktreeRef {
+  /** The directory the host API created and removes. */
   readonly directory: string
+  /** The actual checkout, which can be nested inside the created directory. */
+  readonly checkout: string
 }
 
 export type CleanupOutcome = "kept" | "removed" | "failed"
+export type LinkOutcome = "linked" | "skipped" | "failed"
 
 function hash(text: string): string {
   let value = 0
@@ -66,7 +71,62 @@ export async function prepareWorktree(
     directory: worktreePath(input.sourceDirectory, input.id),
     name: input.id,
   })
-  return { directory: created.directory }
+  return { directory: created.directory, checkout: checkoutRoot(created.directory) }
+}
+
+/**
+ * The real checkout. A host strategy may put the git worktree inside a
+ * container directory, so the one with a `.git` entry wins.
+ */
+export function checkoutRoot(directory: string): string {
+  if (existsSync(join(directory, ".git"))) return directory
+
+  try {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const candidate = join(directory, entry.name)
+      if (existsSync(join(candidate, ".git"))) return candidate
+    }
+  } catch {
+    // A missing or unreadable directory is handled by the caller.
+  }
+
+  return directory
+}
+
+/**
+ * Shares the main checkout's dependencies with a worktree instead of
+ * reinstalling them. Windows uses a junction (no admin right needed), other
+ * platforms a directory symlink. Never overwrites anything.
+ */
+export function linkNodeModules(checkout: string, sourceDirectory: string): LinkOutcome {
+  const target = join(sourceDirectory, "node_modules")
+  const link = join(checkout, "node_modules")
+
+  try {
+    if (!existsSync(target) || existsSync(link)) return "skipped"
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir")
+    return "linked"
+  } catch {
+    return "failed"
+  }
+}
+
+/**
+ * Drops the shared-dependency link before a worktree is removed. A real
+ * directory is never touched: only a symbolic link or junction is removed.
+ */
+export function unlinkNodeModules(checkout: string): boolean {
+  const link = join(checkout, "node_modules")
+
+  try {
+    if (!existsSync(link) || !lstatSync(link).isSymbolicLink()) return false
+    if (process.platform === "win32") rmdirSync(link)
+    else unlinkSync(link)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export interface CleanupInput {

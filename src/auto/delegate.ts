@@ -1,6 +1,8 @@
 import {
   cleanupWorktree,
+  linkNodeModules,
   prepareWorktree,
+  unlinkNodeModules,
   type WorktreeContext,
   type WorktreeRef,
   worktreeID,
@@ -245,6 +247,8 @@ export async function delegateTask(
         sourceDirectory: directory,
         id: worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`),
       })
+      // Reuse the main install instead of paying for one per worktree.
+      linkNodeModules(worktree.checkout, directory)
     }
 
     const childDirectory = worktree?.directory ?? directory
@@ -263,7 +267,7 @@ export async function delegateTask(
 
     // A child inherits its parent's location on creation, so isolation needs
     // an explicit move before the first prompt.
-    if (worktree) await context.session.move({ sessionID: childID, directory: worktree.directory })
+    if (worktree) await context.session.move({ sessionID: childID, directory: worktree.checkout })
 
     await context.session.prompt({ sessionID: childID, text: briefText(input) })
 
@@ -283,10 +287,11 @@ export async function delegateTask(
       status: "done",
       report: report?.text,
       data: report?.data,
-      ...(worktree ? { worktree: worktree.directory } : {}),
+      ...(worktree ? { worktree: worktree.checkout } : {}),
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (worktree) unlinkNodeModules(worktree.checkout)
     const cleanup =
       worktree && context.worktree && projectID
         ? await cleanupWorktree(context as WorktreeContext, {
@@ -300,9 +305,8 @@ export async function delegateTask(
       sessionID: childID,
       role: input.role,
       status: "failed",
-      error:
-        cleanup === "failed" ? `${message} (worktree kept at ${worktree?.directory})` : message,
-      ...(worktree ? { worktree: worktree.directory } : {}),
+      error: cleanup === "failed" ? `${message} (worktree kept at ${worktree?.checkout})` : message,
+      ...(worktree ? { worktree: worktree.checkout } : {}),
     }
   }
 }
