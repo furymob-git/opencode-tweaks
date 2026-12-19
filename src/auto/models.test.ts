@@ -5,6 +5,7 @@ import {
   modelPool,
   modelPrice,
   pickModel,
+  rankModelScores,
   supports,
   toAutoModel,
   variantFor,
@@ -212,6 +213,36 @@ describe("benchmark-aware choice", () => {
       },
     )
     expect(chosen?.id).toBe("huge")
+  })
+
+  it("exposes the weighted parts behind a choice", () => {
+    const scores = rankModelScores(
+      pool,
+      { tools: true, skills: { coding: 1 } },
+      {
+        profile: "balanced",
+        scoring: {
+          weights: { ...DEFAULT_ROUTING_WEIGHTS, capability: 2, context: 1, cost: 3 },
+          profiles,
+          now: 0,
+        },
+      },
+    )
+
+    expect(scores.length).toBe(2)
+    for (const entry of scores) {
+      const sum = Object.values(entry.parts).reduce((total, value) => total + value, 0)
+      expect(entry.total).toBeCloseTo(sum, 6)
+    }
+    const smart = scores.find((entry) => entry.model.id === "smart")
+    expect(smart?.parts.capability).toBeGreaterThan(0)
+    expect(smart?.parts.cost).toBeLessThanOrEqual(0)
+    expect(scores[0]?.total ?? 0).toBeGreaterThanOrEqual(scores.at(-1)?.total ?? 0)
+  })
+
+  it("returns no parts without benchmark scoring", () => {
+    const [first] = rankModelScores(pool, { tools: true }, { profile: "balanced" })
+    expect(Object.values(first?.parts ?? {}).every((value) => value === 0)).toBe(true)
   })
 
   it("never breaks the Free filter, whatever the profile says", () => {

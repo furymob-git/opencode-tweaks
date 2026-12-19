@@ -7,10 +7,11 @@ import {
   contextScore,
   DEFAULT_ROUTING_WEIGHTS,
   freshnessScore,
+  ROUTING_FACTORS,
+  type RoutingFactor,
   type RoutingWeights,
   speedScore,
   variantScore,
-  weightedScore,
 } from "./scoring"
 
 /** The profiles Auto can follow. `free` is a hard filter, not a weight. */
@@ -245,20 +246,41 @@ function modelKey(model: AutoModel): string {
   return `${model.providerID}/${model.id}`
 }
 
+/** The weighted contribution of each routing factor to a model's score. */
+export type RoutingParts = Readonly<Record<RoutingFactor, number>>
+
+/** One candidate with its total and its per-factor breakdown. */
+export interface ModelScore {
+  readonly model: AutoModel
+  readonly total: number
+  readonly parts: RoutingParts
+}
+
+const ZERO_PARTS: RoutingParts = {
+  capability: 0,
+  context: 0,
+  cost: 0,
+  speed: 0,
+  reasoning: 0,
+  freshness: 0,
+  variant: 0,
+}
+
 /**
- * Every model that serves a need, best first.
+ * Every model that serves a need, best first, with the weighted part each
+ * routing factor played. The breakdown is what the ranking view draws; the
+ * selection itself only reads the total.
  *
  * With benchmark scoring it maximizes a weighted utility: capability for the
- * role's skills, context with diminishing returns, speed, reasoning support,
- * freshness and variants, minus price. Without it, the historical profile
- * heuristics apply. Ties break on provider and model ID so a choice is
- * reproducible.
+ * role's skills, context utility, speed, reasoning support, freshness and
+ * variants, minus price. Without it, the historical profile heuristics apply.
+ * Ties break on provider and model ID so a choice is reproducible.
  */
-export function rankModels(
+export function rankModelScores(
   models: readonly AutoModel[],
   need: ModelNeed,
   options: PickOptions,
-): AutoModel[] {
+): ModelScore[] {
   const excludedList = options.excluded ?? []
   const allowed = options.allowed
   const candidates = models.filter(
@@ -288,45 +310,69 @@ export function rankModels(
     ...candidates.map((model) => (scoring ? (scoring.speed?.[modelKey(model)] ?? 0) : 0)),
   )
 
-  const score = (model: AutoModel): number => {
+  const score = (model: AutoModel): ModelScore => {
     const cost = normalizedCost(model, context, ceiling)
     if (!scoring) {
       const fit = contextFit(model, need.context)
       const variant = model.variants.length > 0 ? 1 : 0
 
+      let total: number
       switch (options.profile) {
         case "free":
-          return fit * 2 + variant
+          total = fit * 2 + variant
+          break
         case "eco":
-          return -cost * 4 + fit + variant
+          total = -cost * 4 + fit + variant
+          break
         case "result":
-          return fit * 2 + variant * 2
+          total = fit * 2 + variant * 2
+          break
         case "unlimited":
-          return fit * 2 + variant * 2 - cost
+          total = fit * 2 + variant * 2 - cost
+          break
         default:
-          return fit + variant - cost * 2
+          total = fit + variant - cost * 2
       }
+      return { model, total, parts: ZERO_PARTS }
     }
 
-    return weightedScore(
-      {
-        capability: capabilityScore(scoring.profiles?.get(modelKey(model)), need.skills),
-        context: contextScore(model.context, need.contextTarget),
-        cost,
-        speed: speedScore(scoring.speed?.[modelKey(model)], bestSpeed),
-        reasoning: model.reasoning ? 1 : 0,
-        freshness: freshnessScore(model.released, now),
-        variant: variantScore(model.variants.length),
-      },
-      weights,
-      scale,
-    )
+    const raw: Record<RoutingFactor, number> = {
+      capability: capabilityScore(scoring.profiles?.get(modelKey(model)), need.skills),
+      context: contextScore(model.context, need.contextTarget),
+      cost,
+      speed: speedScore(scoring.speed?.[modelKey(model)], bestSpeed),
+      reasoning: model.reasoning ? 1 : 0,
+      freshness: freshnessScore(model.released, now),
+      variant: variantScore(model.variants.length),
+    }
+    const parts = Object.fromEntries(
+      ROUTING_FACTORS.map((factor) => [
+        factor,
+        factor === "cost" ? -raw[factor] * weights[factor] * scale : raw[factor] * weights[factor],
+      ]),
+    ) as Record<RoutingFactor, number>
+    const total = ROUTING_FACTORS.reduce((sum, factor) => sum + parts[factor], 0)
+
+    return { model, total, parts }
   }
 
-  return [...candidates].sort(
-    (a, b) =>
-      score(b) - score(a) || a.providerID.localeCompare(b.providerID) || a.id.localeCompare(b.id),
-  )
+  return candidates
+    .map(score)
+    .sort(
+      (a, b) =>
+        b.total - a.total ||
+        a.model.providerID.localeCompare(b.model.providerID) ||
+        a.model.id.localeCompare(b.model.id),
+    )
+}
+
+/** The ranked models alone, for selection. */
+export function rankModels(
+  models: readonly AutoModel[],
+  need: ModelNeed,
+  options: PickOptions,
+): AutoModel[] {
+  return rankModelScores(models, need, options).map((entry) => entry.model)
 }
 
 /**
