@@ -6,7 +6,6 @@ import {
   isAutoActive,
   peekLines,
   roleOf,
-  rowLabels,
   SPINNER,
   shortModel,
   shortTitle,
@@ -224,20 +223,6 @@ describe("team groups", () => {
     expect(shortTitle("worker:", 12)).toBeUndefined()
     expect(shortTitle(undefined, 12)).toBeUndefined()
     expect(shortTitle("worker: Tiny", 12)).toBe("Tiny")
-  })
-
-  it("numbers repeated row labels", () => {
-    expect(
-      rowLabels(
-        [{ title: "worker: Same" }, { title: "worker: Same" }, { title: "worker: Other" }, {}],
-        12,
-      ),
-    ).toEqual([
-      { text: "Same", copy: 1 },
-      { text: "Same", copy: 2 },
-      { text: "Other" },
-      { text: "#4" },
-    ])
   })
 
   it("animates through every spinner frame and wraps both ways", () => {

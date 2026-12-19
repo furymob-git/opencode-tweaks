@@ -12,8 +12,8 @@ import {
   peekLines,
   readTeam,
   roleOf,
-  rowLabels,
   shortModel,
+  shortTitle,
   spinnerFrame,
   teamFamily,
   teamGroups,
@@ -95,6 +95,12 @@ export function TeamPanel(props: {
     ),
   )
   const groups = createMemo(() => teamGroups(rows()))
+  // Absolute, creation-ordered numbers: a subagent keeps its number when
+  // another one starts, and identical task titles still differ.
+  const rowRanks = createMemo(() => {
+    const ordered = [...rows()].sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))
+    return new Map(ordered.map((row, index) => [row.id, index + 1]))
+  })
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set<string>())
   const [spin, setSpin] = createSignal(0)
   const anyRunning = createMemo(() => rows().some((row) => row.status === "running"))
@@ -198,7 +204,6 @@ export function TeamPanel(props: {
             <For each={groups()}>
               {(group) => {
                 const shownRows = group.rows.slice(0, 8)
-                const labels = rowLabels(shownRows, group.model ? 26 : 11)
                 return (
                   <box flexDirection="column">
                     <box
@@ -231,7 +236,7 @@ export function TeamPanel(props: {
                     </box>
                     <Show when={isOpen(group.id)}>
                       <For each={shownRows}>
-                        {(row, index) => (
+                        {(row) => (
                           <box
                             paddingLeft={2}
                             flexDirection="row"
@@ -248,26 +253,21 @@ export function TeamPanel(props: {
                             >
                               {marker(row.status === "running")}
                             </text>
-                            <Show when={!group.model}>
-                              <box width={13} flexShrink={0}>
-                                <text fg={theme().text.base} wrapMode="none">
-                                  {compactModelName(modelName(row.model) ?? "-", 13)}
-                                </text>
-                              </box>
-                              <Show when={variantOf(row.model)}>
-                                <text fg={theme().text.muted}>{variantOf(row.model)}</text>
-                              </Show>
-                            </Show>
-                            <box flexGrow={1} flexDirection="row" gap={1}>
-                              <text fg={theme().text.muted} wrapMode="none">
-                                {labels[index()]?.text ?? `#${index() + 1}`}
+                            <box width={4} flexShrink={0}>
+                              <text fg={theme().text.muted}>
+                                {`#${rowRanks().get(row.id) ?? "?"}`}
                               </text>
-                              <Show when={labels[index()]?.copy}>
-                                {(copy: () => number) => (
-                                  <text fg={theme().text.muted}>{`#${copy()}`}</text>
-                                )}
-                              </Show>
                             </box>
+                            <box flexGrow={1} flexDirection="row">
+                              <text fg={theme().text.muted} wrapMode="none">
+                                {shortTitle(row.title, group.model ? 24 : 12) ?? "-"}
+                              </text>
+                            </box>
+                            <Show when={!group.model}>
+                              <text fg={theme().text.base} wrapMode="none">
+                                {compactModelName(modelName(row.model) ?? "-", 12)}
+                              </text>
+                            </Show>
                           </box>
                         )}
                       </For>
