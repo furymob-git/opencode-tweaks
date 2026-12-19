@@ -17,6 +17,7 @@ import {
   teamRoster,
   teamRows,
   teamSummary,
+  titleRole,
 } from "./team-state"
 
 /** The name the detail panel registers under in the session panel slot. */
@@ -138,7 +139,7 @@ export function TeamPanel(props: {
                   {(role) => (
                     <box flexDirection="row" gap={1} onMouseUp={() => inspect(role.id)}>
                       <text fg={theme().text.muted}>○</text>
-                      <text fg={theme().text.base}>{role.role}</text>
+                      <text fg={theme().text.base}>{titleRole(role.role)}</text>
                       <text fg={theme().text.muted}>{shortModel(role.model)}</text>
                     </box>
                   )}
@@ -153,18 +154,19 @@ export function TeamPanel(props: {
               {(group) => (
                 <box flexDirection="column">
                   <box flexDirection="row" gap={1} onMouseUp={() => toggleGroup(group.id)}>
-                    <text
-                      fg={group.running > 0 ? theme().text.feedback.info.base : theme().text.muted}
-                    >
-                      {marker(group.running > 0)}
-                    </text>
-                    <text fg={theme().text.base}>{group.role}</text>
-                    <Show when={group.rows.length > 1}>
-                      <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
-                    </Show>
-                    <text fg={theme().text.muted}>
-                      {group.model ? shortModel(group.model) : group.models > 1 ? "mixed" : "-"}
-                    </text>
+                    <box flexDirection="row" gap={1} flexGrow={1}>
+                      <text
+                        fg={
+                          group.running > 0 ? theme().text.feedback.info.base : theme().text.muted
+                        }
+                      >
+                        {marker(group.running > 0)}
+                      </text>
+                      <text fg={theme().text.base}>{titleRole(group.role)}</text>
+                      <Show when={group.rows.length > 1}>
+                        <text fg={theme().text.muted}>{`×${group.rows.length}`}</text>
+                      </Show>
+                    </box>
                     <text fg={theme().text.muted}>{isOpen(group.id) ? "▾" : "▸"}</text>
                   </box>
                   <Show when={isOpen(group.id)}>

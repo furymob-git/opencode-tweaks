@@ -13,6 +13,7 @@ import {
   teamRoster,
   teamRows,
   teamSummary,
+  titleRole,
   toTeamSession,
 } from "./team-state"
 
@@ -157,18 +158,13 @@ describe("team groups", () => {
       ["worker", 2, 1],
       ["reviewer", 1, 0],
     ])
-    expect(groups[0]?.model).toEqual({ providerID: "p", id: "m" })
-    expect(groups[0]?.models).toBe(1)
+    expect(groups.map((group) => group.rows.map((row) => row.id))).toEqual([["a", "b"], ["c"]])
   })
 
-  it("reports mixed models instead of one", () => {
-    const groups = teamGroups([
-      node({ id: "a", agent: "auto-worker", model: { providerID: "p", id: "m" } }),
-      node({ id: "b", agent: "auto-worker", model: { providerID: "q", id: "n" } }),
-    ])
-
-    expect(groups[0]?.model).toBeUndefined()
-    expect(groups[0]?.models).toBe(2)
+  it("capitalizes a role name", () => {
+    expect(titleRole("worker")).toBe("Worker")
+    expect(titleRole("integrator")).toBe("Integrator")
+    expect(titleRole("")).toBe("")
   })
 
   it("animates through every spinner frame and wraps both ways", () => {
