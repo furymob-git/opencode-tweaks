@@ -8,7 +8,14 @@ import {
   writeBenchCache,
 } from "./cache"
 import { type IdentityModel, quoteFilter } from "./identity"
-import { parseAider, parseLiveBench, parseLmArena, parseSweBench, parseTracker } from "./sources"
+import {
+  parseAider,
+  parseLiveBench,
+  parseLmArena,
+  parseSweBench,
+  parseTracker,
+  parseUltraBench,
+} from "./sources"
 import {
   type BenchReport,
   type BenchScore,
@@ -29,6 +36,7 @@ export const ALL_SOURCES: readonly BenchSourceId[] = [
   "aider",
   "tracker",
   "livebench",
+  "ultrabench",
 ]
 
 export const SOURCE_TITLES: Readonly<Record<BenchSourceId, string>> = {
@@ -37,6 +45,7 @@ export const SOURCE_TITLES: Readonly<Record<BenchSourceId, string>> = {
   aider: "Aider Polyglot",
   tracker: "LLM Benchmarks Tracker",
   livebench: "LiveBench",
+  ultrabench: "ULTRABENCH",
   calibration: "Local calibration",
 }
 
@@ -61,6 +70,7 @@ const TRACKER = "https://alloevil.github.io/llm-benchmarks-tracker/api/v1/result
 const LIVEBENCH_CONTENTS =
   "https://api.github.com/repos/LiveBench/livebench.github.io/contents/public"
 const LIVEBENCH_RAW = "https://raw.githubusercontent.com/LiveBench/livebench.github.io/main/public"
+const ULTRABENCH = "https://ultrabench.ai/v1/leaderboard"
 
 /**
  * Benchmarks pulled from the tracker. They span every skill and every source
@@ -171,6 +181,8 @@ export function sourceLoader(
       }
     case "livebench":
       return () => fetchLiveBench(fetchText)
+    case "ultrabench":
+      return async () => parseUltraBench(JSON.parse(await fetchText(ULTRABENCH)))
     default:
       return undefined
   }

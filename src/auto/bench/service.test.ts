@@ -77,6 +77,13 @@ function fakeFetch(options: { failSwe?: boolean } = {}): { fetch: Fetcher; state
         results: [{ system: "Model 3", value: 60, source: { kind: "official" } }],
       })
     }
+    if (url.includes("ultrabench.ai")) {
+      return JSON.stringify({
+        data: {
+          models: [{ display_name: "Model 4", scores: { mmlu_pro: { raw: 80, trust: 3 } } }],
+        },
+      })
+    }
     if (url.includes("api.github.com")) {
       return JSON.stringify([{ name: "table_2026_01_08.csv" }])
     }
@@ -97,7 +104,7 @@ describe("benchmark service", () => {
     await bench.load()
     const report = await bench.refresh({ catalog, policy: policy() })
 
-    expect(report.sources).toHaveLength(5)
+    expect(report.sources).toHaveLength(6)
     expect(report.sources.every((source) => source.ok)).toBe(true)
     expect(report.profiles).toBe(4)
     expect(report.coverage).toBe(1)
@@ -208,7 +215,7 @@ describe("benchmark service", () => {
       bench.refresh({ catalog, policy: policy() }),
     ])
 
-    expect(a.sources).toHaveLength(5)
-    expect(b.sources).toHaveLength(5)
+    expect(a.sources).toHaveLength(6)
+    expect(b.sources).toHaveLength(6)
   })
 })

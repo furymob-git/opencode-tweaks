@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { parseAider, parseLiveBench, parseLmArena, parseSweBench, parseTracker } from "./sources"
+import {
+  parseAider,
+  parseLiveBench,
+  parseLmArena,
+  parseSweBench,
+  parseTracker,
+  parseUltraBench,
+} from "./sources"
 
 describe("benchmark source adapters", () => {
   it("reads LMArena rows, keeps known categories and weights by votes", () => {
@@ -105,6 +112,36 @@ describe("benchmark source adapters", () => {
       results: [{ system: "A", value: 1, source: { kind: "self-reported" } }],
     })
     expect(scores[0]).toMatchObject({ skill: "reasoning", kind: "self-reported", weight: 0.5 })
+  })
+
+  it("reads ULTRABENCH scores with their trust grade", () => {
+    const scores = parseUltraBench({
+      data: {
+        models: [
+          {
+            id: "gpt-6.2-astra",
+            display_name: "GPT-6.2 Astra",
+            scores: {
+              gpqa_diamond: { raw: 97, trust: 1, config: "no tools" },
+              swe_bench_verified: { raw: 70, trust: 3, measured_date: "2026-11-20" },
+              unknown_bench: { raw: 50, trust: 3 },
+            },
+          },
+          { id: "no-scores" },
+          { id: "bad", scores: { gpqa_diamond: { raw: "n/a" } } },
+        ],
+      },
+    })
+
+    // GPQA feeds knowledge and reasoning, SWE-bench coding and agentic.
+    expect(scores).toHaveLength(4)
+    expect(scores.every((score) => score.system === "GPT-6.2 Astra")).toBe(true)
+    expect(scores.find((score) => score.benchmark === "ultrabench/gpqa_diamond")?.kind).toBe(
+      "self-reported",
+    )
+    expect(
+      scores.find((score) => score.benchmark === "ultrabench/swe_bench_verified"),
+    ).toMatchObject({ kind: "official", date: "2026-11-20" })
   })
 
   it("reads the LiveBench table, ignoring unknown columns and empty cells", () => {
