@@ -2,13 +2,15 @@ import { Plugin } from "@opencode/plugin"
 import { budgetDecision, estimateTaskCost } from "./auto/budget"
 import { calibrate } from "./auto/calibration-service"
 import { worktreeCommitter } from "./auto/commit"
+import { buildLadder } from "./auto/escalation"
 import { processRunner } from "./auto/git-merge"
 import { archiveAutoChild } from "./auto/history-sync"
 import { integrateTool } from "./auto/integrate"
+import { rankModels } from "./auto/models"
 import { createPlanStore, planTool } from "./auto/plan-tool"
-import { applyPolicy, defaultPolicy, wantWorktree } from "./auto/policy"
+import { applyPolicy, bestOfNCount, defaultPolicy, wantWorktree } from "./auto/policy"
 import { startAutoPruning } from "./auto/prune"
-import { startAutoAgents } from "./auto/roles"
+import { AUTO_AGENTS, allowedModels, startAutoAgents } from "./auto/roles"
 import { delegateTool, startAutoTools } from "./auto/tools"
 import { startAutoTrace } from "./auto/trace"
 import type { PortableTransfer } from "./portable/format"
@@ -71,6 +73,28 @@ export default Plugin.define({
         },
         worktreeFor: (role) => wantWorktree(autoPolicy.worktrees, role),
         commit: worktreeCommitter(processRunner()),
+        ladderFor: (role) => {
+          const definition = AUTO_AGENTS.find((entry) => entry.id === `auto-${role}`)
+          if (!definition) return []
+          const pool = autoAgents.models()
+          const ranked = rankModels(pool, definition.need, {
+            profile: autoPolicy.profile,
+            allowed: allowedModels(pool, autoPolicy).map(
+              (model) => `${model.providerID}/${model.id}`,
+            ),
+          })
+          // Weakest first: the router's order is best first, so reverse it by
+          // giving the top model the highest quality.
+          return buildLadder(
+            ranked.map((model, index) => ({
+              model: `${model.providerID}/${model.id}`,
+              quality: ranked.length - index,
+              cost: estimateTaskCost(model, { files: 0 }),
+            })),
+          )
+        },
+        maxEscalations: 2,
+        candidatesFor: (role) => bestOfNCount(autoPolicy.bestOfN, autoPolicy.profile, role),
         trace: (span) => autoTrace.span(span),
         budget: async () =>
           budgetDecision(

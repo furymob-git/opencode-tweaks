@@ -1,4 +1,6 @@
+import { type CandidateResult, ideaPrompt, selectCandidate } from "./best-of-n"
 import type { CommitInput, CommitResult } from "./commit"
+import { buildLadder, escalate, type LadderEntry } from "./escalation"
 import {
   cleanupWorktree,
   linkNodeModules,
@@ -18,6 +20,23 @@ export const DELEGATE_ROLES: readonly DelegateRole[] = [
   "reviewer",
   "integrator",
 ]
+
+/** Roles that never edit files, so several candidates can share the workspace. */
+const READ_ONLY_ROLES: ReadonlySet<DelegateRole> = new Set(["scout", "planner", "reviewer"])
+
+/** Whether a role only reads, which makes best-of-N safe without a worktree. */
+export function isReadOnlyRole(role: DelegateRole): boolean {
+  return READ_ONLY_ROLES.has(role)
+}
+
+/**
+ * How many children one call may start: N only for a read-only fan-out. The
+ * budget estimate uses it too, so a fan-out is never charged as one task.
+ */
+export function plannedCandidates(options: DelegateOptions, role: DelegateRole): number {
+  const count = Math.max(1, Math.min(3, Math.floor(options.candidatesFor?.(role) ?? 1)))
+  return count > 1 && isReadOnlyRole(role) ? count : 1
+}
 
 /** A structured brief the conductor sends to one subagent. */
 export interface DelegateInput {
@@ -49,6 +68,17 @@ export interface DelegateResult {
   /** The branch holding the worker's commit, ready for the merge queue. */
   readonly branch?: string
   readonly committed?: boolean
+  /** Every model attempted for this task, oldest first. */
+  readonly models?: readonly string[]
+  /** Child sessions started for this task. */
+  readonly attempts?: number
+  /** How the best-of-N winner was chosen, with a note for a follow-up worker. */
+  readonly selection?: {
+    readonly chosen: string
+    readonly ranked: readonly string[]
+    readonly reason: string
+    readonly idea?: string
+  }
 }
 
 export interface DelegateSessionContext {
@@ -80,6 +110,12 @@ export interface DelegateOptions {
   readonly worktreeFor?: (role: DelegateRole) => boolean
   /** Commits the worker's changes so the branch can be integrated. */
   readonly commit?: (input: CommitInput) => Promise<CommitResult>
+  /** Quality ladder for a role, weakest first. Escalation only runs when set. */
+  readonly ladderFor?: (role: DelegateRole) => readonly LadderEntry[]
+  /** Escalations allowed after the first attempt. Defaults to 2. */
+  readonly maxEscalations?: number
+  /** Best-of-N candidates for a read-only role. 1 disables it. */
+  readonly candidatesFor?: (role: DelegateRole) => number
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -197,79 +233,109 @@ async function waitFor(
   return outcome
 }
 
-/**
- * Runs one role in a child session and returns its report. The child gets an
- * explicit agent and model, so a task never changes the model of the session
- * that spawned it. Only an `auto` conductor may delegate, and depth is capped.
- */
-export async function delegateTask(
+function modelKey(model: ModelRef): string {
+  return `${model.providerID}/${model.id}`
+}
+
+/** Splits `provider/model` at the first slash; the model ID may contain slashes. */
+function parseModelRef(ref: string): ModelRef | undefined {
+  const slash = ref.indexOf("/")
+  if (slash <= 0 || slash === ref.length - 1) return undefined
+  return { providerID: ref.slice(0, slash), id: ref.slice(slash + 1) }
+}
+
+function titleOf(input: DelegateInput): string {
+  return input.title ?? `${input.role}: ${input.brief.slice(0, 60)}`
+}
+
+function rejected(role: DelegateRole, error: string): DelegateResult {
+  return { sessionID: "", role, status: "rejected", error }
+}
+
+function failure(role: DelegateRole, error: unknown): DelegateResult {
+  return {
+    sessionID: "",
+    role,
+    status: "failed",
+    error: error instanceof Error ? error.message : String(error),
+  }
+}
+
+/** The retry brief: the goal plus a short failure summary, never the transcript. */
+export function retryBrief(
+  input: DelegateInput,
+  failure: DelegateResult,
+  attempt: number,
+): DelegateInput {
+  const reason = failure.error ?? "the attempt did not finish"
+  const report = failure.report?.slice(0, 400)
+
+  return {
+    ...input,
+    brief: [
+      input.brief,
+      "",
+      `Attempt ${attempt} failed: ${reason}.`,
+      ...(report ? [`Short report of the failed attempt: ${report}`] : []),
+      "Try a different approach and verify your work before finishing.",
+    ].join("\n"),
+  }
+}
+
+/** Scores one child report for the best-of-N selector. */
+export function candidateFrom(result: DelegateResult, index = 0): CandidateResult {
+  const data = record(result.data)
+  const tests = record(data?.tests)
+  const verdict = stringValue(data?.verdict)
+  const findings = Array.isArray(data?.findings) ? data.findings : []
+  const blockers = findings.filter(
+    (finding) => stringValue(record(finding)?.severity) === "blocker",
+  ).length
+  const done = result.status === "done"
+  const summary = stringValue(data?.summary) ?? result.report?.slice(0, 200)
+
+  return {
+    id: result.sessionID || `candidate-${index + 1}`,
+    testsPassed: done && (tests?.passed === true || verdict === "pass"),
+    reviewScore: done ? (verdict === "pass" ? 2 : verdict === "fail" ? -1 : 0) - blockers : -100,
+    diffLines: 0,
+    ...(summary ? { summary } : {}),
+  }
+}
+
+interface AttemptPlan {
+  readonly callerSessionID: string
+  readonly input: DelegateInput
+  readonly agent: string
+  readonly model?: ModelRef
+  readonly label: string
+  readonly directory?: string
+  readonly worktree?: WorktreeRef
+  readonly taskBranch: string
+}
+
+interface AttemptOutcome {
+  readonly result: DelegateResult
+  /** Whether another model may retry: false after a commit failure. */
+  readonly retryable: boolean
+}
+
+/** One child session: create it, prompt it, wait, and read its report. */
+async function runAttempt(
   context: DelegateSessionContext,
   options: DelegateOptions,
-  callerSessionID: string,
-  input: DelegateInput,
-): Promise<DelegateResult> {
-  const caller = record(await context.session.get({ sessionID: callerSessionID }))
-  if (!caller) {
-    return {
-      sessionID: "",
-      role: input.role,
-      status: "rejected",
-      error: "caller session not found",
-    }
-  }
-  if (caller.agent !== "auto") {
-    return {
-      sessionID: "",
-      role: input.role,
-      status: "rejected",
-      error: "only the Auto conductor may delegate",
-    }
-  }
-
-  const depth = await sessionDepth(context, callerSessionID)
-  if (depth >= (options.maxDepth ?? 2)) {
-    return {
-      sessionID: "",
-      role: input.role,
-      status: "rejected",
-      error: `delegation depth ${depth} is the maximum`,
-    }
-  }
-
-  const agent = options.agentFor(input.role)
-  const model = options.modelFor(input.role)
-  const location = record(caller.location)
-  const directory = stringValue(location?.directory)
-  const projectID = stringValue(caller.projectID)
-  const wantsWorktree =
-    (input.worktree ?? options.worktreeFor?.(input.role) ?? false) && context.worktree !== undefined
-
+  plan: AttemptPlan,
+): Promise<AttemptOutcome> {
   let childID = ""
-  let worktree: WorktreeRef | undefined
-  try {
-    const taskBranch = worktreeID(
-      callerSessionID,
-      input.role,
-      `${input.title ?? ""}\n${input.brief}`,
-    )
-    if (wantsWorktree && directory && projectID) {
-      worktree = await prepareWorktree(context as WorktreeContext, {
-        projectID,
-        sourceDirectory: directory,
-        id: taskBranch,
-      })
-      // Reuse the main install instead of paying for one per worktree.
-      linkNodeModules(worktree.checkout, directory)
-    }
 
-    const childDirectory = worktree?.checkout ?? directory
+  try {
     const created = record(
       await context.session.create({
-        parentID: callerSessionID,
-        agent,
-        title: input.title ?? `${input.role}: ${input.brief.slice(0, 60)}`,
-        ...(model ? { model } : {}),
-        ...(childDirectory ? { location: { directory: childDirectory } } : {}),
+        parentID: plan.callerSessionID,
+        agent: plan.agent,
+        title: plan.label,
+        ...(plan.model ? { model: plan.model } : {}),
+        ...(plan.directory ? { location: { directory: plan.directory } } : {}),
       }),
     )
 
@@ -278,9 +344,11 @@ export async function delegateTask(
 
     // A child inherits its parent's location on creation, so isolation needs
     // an explicit move before the first prompt.
-    if (worktree) await context.session.move({ sessionID: childID, directory: worktree.checkout })
+    if (plan.worktree) {
+      await context.session.move({ sessionID: childID, directory: plan.worktree.checkout })
+    }
 
-    await context.session.prompt({ sessionID: childID, text: briefText(input) })
+    await context.session.prompt({ sessionID: childID, text: briefText(plan.input) })
 
     const outcome = await waitFor(
       context.session.wait({ sessionID: childID }),
@@ -293,62 +361,275 @@ export async function delegateTask(
 
     const report = lastReport(await context.session.context({ sessionID: childID }))
 
-    if (worktree && options.commit) {
+    if (plan.worktree && options.commit) {
       const committed = await options.commit({
-        directory: worktree.checkout,
-        branch: taskBranch,
-        message: `auto: ${input.title ?? input.brief.slice(0, 60)}`,
+        directory: plan.worktree.checkout,
+        branch: plan.taskBranch,
+        message: `auto: ${plan.input.title ?? plan.input.brief.slice(0, 60)}`,
       })
       if (committed.error) {
         return {
-          sessionID: childID,
-          role: input.role,
-          status: "failed",
-          error: `could not commit the worktree: ${committed.error}`,
-          worktree: worktree.checkout,
-          branch: committed.branch,
+          retryable: false,
+          result: {
+            sessionID: childID,
+            role: plan.input.role,
+            status: "failed",
+            error: `could not commit the worktree: ${committed.error}`,
+            worktree: plan.worktree.checkout,
+            branch: committed.branch,
+          },
         }
       }
       return {
-        sessionID: childID,
-        role: input.role,
-        status: "done",
-        report: report?.text,
-        data: report?.data,
-        worktree: worktree.checkout,
-        branch: committed.branch,
-        committed: committed.committed,
+        retryable: false,
+        result: {
+          sessionID: childID,
+          role: plan.input.role,
+          status: "done",
+          report: report?.text,
+          data: report?.data,
+          worktree: plan.worktree.checkout,
+          branch: committed.branch,
+          committed: committed.committed,
+        },
       }
     }
 
     return {
-      sessionID: childID,
-      role: input.role,
-      status: "done",
-      report: report?.text,
-      data: report?.data,
-      ...(worktree ? { worktree: worktree.checkout } : {}),
+      retryable: true,
+      result: {
+        sessionID: childID,
+        role: plan.input.role,
+        status: "done",
+        report: report?.text,
+        data: report?.data,
+        ...(plan.worktree ? { worktree: plan.worktree.checkout } : {}),
+      },
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (worktree) unlinkNodeModules(worktree.checkout)
-    const cleanup =
-      worktree && context.worktree && projectID
-        ? await cleanupWorktree(context as WorktreeContext, {
-            projectID,
-            directory: worktree.directory,
-            keep: false,
-          })
-        : "kept"
-
     return {
-      sessionID: childID,
-      role: input.role,
-      status: "failed",
-      error: cleanup === "failed" ? `${message} (worktree kept at ${worktree?.checkout})` : message,
-      ...(worktree ? { worktree: worktree.checkout } : {}),
+      retryable: true,
+      result: {
+        sessionID: childID,
+        role: plan.input.role,
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+        ...(plan.worktree ? { worktree: plan.worktree.checkout } : {}),
+      },
     }
   }
+}
+
+/** Why a finished report still counts as a failed attempt, or undefined. */
+export function reportFailure(data: unknown): string | undefined {
+  const item = record(data)
+  if (!item) return undefined
+
+  if (item.status === "blocked") {
+    const blockers = stringList(item.blockers)
+    return `the report is blocked${blockers.length > 0 ? `: ${blockers.join("; ")}` : ""}`
+  }
+
+  const tests = record(item.tests)
+  if (tests?.passed === false) {
+    const command = stringValue(tests.command)
+    return `tests failed${command ? ` (${command})` : ""}`
+  }
+
+  return undefined
+}
+
+/**
+ * Runs the task once, then walks up the ladder after each failure in a new
+ * child session. The worktree is reused so the retry keeps the work already
+ * done, and the brief carries only a short failure summary.
+ */
+async function withEscalation(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  base: AttemptPlan,
+): Promise<AttemptOutcome> {
+  const ladder = buildLadder(options.ladderFor?.(base.input.role) ?? [])
+  const maxEscalations = options.maxEscalations ?? 2
+  const models: string[] = []
+  const tried: string[] = []
+  let model = base.model
+  let input = base.input
+  let attempts = 0
+  let escalations = 0
+
+  for (;;) {
+    attempts++
+    if (model) models.push(modelKey(model))
+
+    const outcome = await runAttempt(context, options, {
+      ...base,
+      input,
+      ...(model ? { model } : {}),
+      label: attempts === 1 ? base.label : `${base.label} · retry ${attempts}`,
+    })
+    const result: DelegateResult = { ...outcome.result, models, attempts }
+
+    // A child that finished can still have failed: a blocked report or red
+    // tests are an attempt failure even though the session went idle.
+    const reason = result.status === "done" ? reportFailure(result.data) : undefined
+    if ((result.status === "done" && !reason) || !outcome.retryable) {
+      return { result, retryable: outcome.retryable }
+    }
+
+    const current = model ? modelKey(model) : undefined
+    if (!current) return { result, retryable: true }
+    tried.push(current)
+
+    // Off the ladder, the next rung could be weaker than what just failed.
+    const next = ladder.some((entry) => entry.model === current)
+      ? escalate(ladder, { tried, failures: escalations }, maxEscalations)
+      : { stop: "the current model is not on the ladder" }
+    if (!next.model) return { result, retryable: true }
+
+    const parsed = parseModelRef(next.model)
+    if (!parsed) return { result, retryable: true }
+
+    model = parsed
+    escalations++
+    input = retryBrief(base.input, reason ? { ...result, error: reason } : result, attempts)
+  }
+}
+
+/**
+ * Runs N candidates in parallel for a read-only role and returns the winner.
+ * Readers share the workspace, so the candidates cannot collide.
+ */
+async function runCandidates(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  base: AttemptPlan,
+  count: number,
+): Promise<AttemptOutcome> {
+  const outcomes = await Promise.all(
+    Array.from({ length: count }, (_, index) =>
+      runAttempt(context, options, {
+        ...base,
+        label: `${base.label} · candidate ${index + 1}`,
+      }),
+    ),
+  )
+
+  const candidates = outcomes.map((outcome, index) => candidateFrom(outcome.result, index))
+  const first = outcomes[0]
+  if (!first) {
+    return {
+      retryable: true,
+      result: { sessionID: "", role: base.input.role, status: "failed", error: "no candidate ran" },
+    }
+  }
+
+  const selection = selectCandidate(candidates)
+  if (!selection) return { result: first.result, retryable: true }
+
+  const chosenIndex = candidates.findIndex((candidate) => candidate.id === selection.chosen.id)
+  const chosen = outcomes[chosenIndex]?.result ?? first.result
+
+  return {
+    retryable: true,
+    result: {
+      ...chosen,
+      attempts: count,
+      models: base.model ? [modelKey(base.model)] : [],
+      selection: {
+        chosen: selection.chosen.id,
+        ranked: selection.ranked.map((candidate) => candidate.id),
+        reason: selection.reason,
+        idea: ideaPrompt(selection),
+      },
+    },
+  }
+}
+
+/**
+ * Runs one role in a child session and returns its report. The child gets an
+ * explicit agent and model, so a task never changes the model of the session
+ * that spawned it. Only an `auto` conductor may delegate, and depth is capped.
+ *
+ * A failed attempt escalates to the next ladder rung, and a read-only role may
+ * fan out into several candidates whose best report is kept.
+ */
+export async function delegateTask(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  callerSessionID: string,
+  input: DelegateInput,
+): Promise<DelegateResult> {
+  const caller = record(await context.session.get({ sessionID: callerSessionID }))
+  if (!caller) return rejected(input.role, "caller session not found")
+  if (caller.agent !== "auto") {
+    return rejected(input.role, "only the Auto conductor may delegate")
+  }
+
+  const depth = await sessionDepth(context, callerSessionID)
+  if (depth >= (options.maxDepth ?? 2)) {
+    return rejected(input.role, `delegation depth ${depth} is the maximum`)
+  }
+
+  const agent = options.agentFor(input.role)
+  const baseModel = options.modelFor(input.role)
+  const location = record(caller.location)
+  const directory = stringValue(location?.directory)
+  const projectID = stringValue(caller.projectID)
+  const wantsWorktree =
+    (input.worktree ?? options.worktreeFor?.(input.role) ?? false) && context.worktree !== undefined
+
+  const taskBranch = worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`)
+  let worktree: WorktreeRef | undefined
+  try {
+    if (wantsWorktree && directory && projectID) {
+      worktree = await prepareWorktree(context as WorktreeContext, {
+        projectID,
+        sourceDirectory: directory,
+        id: taskBranch,
+      })
+      // Reuse the main install instead of paying for one per worktree.
+      linkNodeModules(worktree.checkout, directory)
+    }
+  } catch (error) {
+    return failure(input.role, error)
+  }
+
+  const base: AttemptPlan = {
+    callerSessionID,
+    input,
+    agent,
+    ...(baseModel ? { model: baseModel } : {}),
+    label: titleOf(input),
+    ...(worktree ? { worktree, directory: worktree.checkout } : directory ? { directory } : {}),
+    taskBranch,
+  }
+
+  const count = plannedCandidates(options, input.role)
+  const fanOut = count > 1 && worktree === undefined
+
+  const outcome = fanOut
+    ? await runCandidates(context, options, base, count)
+    : await withEscalation(context, options, base)
+
+  // A commit failure keeps its worktree for a human; an exhausted task removes
+  // it, since no branch exists to integrate.
+  if (worktree && outcome.result.status !== "done" && outcome.retryable && projectID) {
+    unlinkNodeModules(worktree.checkout)
+    const cleanup = await cleanupWorktree(context as WorktreeContext, {
+      projectID,
+      directory: worktree.directory,
+      keep: false,
+    })
+    if (cleanup === "failed") {
+      return {
+        ...outcome.result,
+        error: `${outcome.result.error ?? "failed"} (worktree kept at ${worktree.checkout})`,
+      }
+    }
+  }
+
+  return outcome.result
 }
 
 /** The JSON schema of the tool input. */

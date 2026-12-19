@@ -56,6 +56,17 @@ export const autoTweak = defineTweak({
       default: "auto",
     },
     {
+      id: "bestOfN",
+      title: "Best of N",
+      description:
+        "Run several read-only candidates (scout, planner, reviewer) and keep the best. Auto decides from the profile; writers never fan out.",
+      category: "General",
+      kind: "select",
+      values: ["auto", "off", 2, 3],
+      labels: ["Auto", "Off", "2", "3"],
+      default: "auto",
+    },
+    {
       id: "worktrees",
       title: "Worktree isolation",
       description:
@@ -177,6 +188,49 @@ export const autoTweak = defineTweak({
       category: "Display",
       kind: "boolean",
       default: true,
+    },
+    {
+      id: "pruning",
+      title: "Tool output pruning",
+      description:
+        "Trim and summarize the large tool outputs of Auto sessions. Other sessions keep their full output.",
+      category: "Display",
+      kind: "select",
+      values: ["auto", "off"],
+      labels: ["Auto", "Off"],
+      default: "auto",
+    },
+    {
+      id: "toolOutputTokens",
+      title: "Tool output budget",
+      description: "Tokens kept from one tool output before it is trimmed.",
+      category: "Display",
+      kind: "number",
+      default: 4000,
+      min: 500,
+      max: 20000,
+      step: 500,
+    },
+    {
+      id: "trace",
+      title: "Trace",
+      description:
+        "Write a local trace of every Auto turn. Redacted keeps a trimmed, redacted copy of the content; Metadata keeps spans only.",
+      category: "Display",
+      kind: "select",
+      values: ["redacted", "metadata", "off"],
+      labels: ["Redacted", "Metadata", "Off"],
+      default: "redacted",
+    },
+    {
+      id: "traceDays",
+      title: "Trace retention",
+      description: "How long local traces are kept before they are swept.",
+      category: "Display",
+      kind: "select",
+      values: [1, 7, 30],
+      labels: ["1 day", "7 days", "30 days"],
+      default: 7,
     },
   ],
 })

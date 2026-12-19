@@ -6,6 +6,7 @@ import {
   delegateTask,
   lastReport,
   parseDelegateInput,
+  plannedCandidates,
   sessionDepth,
 } from "./delegate"
 
@@ -17,8 +18,8 @@ const options: DelegateOptions = {
 function harness(input: {
   agent?: string
   parentID?: string
-  messages?: unknown[]
-  wait?: () => Promise<unknown>
+  messages?: unknown[] | ((sessionID: string) => unknown[])
+  wait?: (sessionID: string, index: number) => Promise<unknown>
 }) {
   const sessions = new Map<string, Record<string, unknown>>([
     [
@@ -43,6 +44,7 @@ function harness(input: {
   const worktrees: unknown[] = []
   const removedWorktrees: unknown[] = []
   const moved: unknown[] = []
+  let waits = 0
 
   const context: DelegateSessionContext = {
     worktree: {
@@ -57,22 +59,27 @@ function harness(input: {
     session: {
       get: async ({ sessionID }) => sessions.get(sessionID),
       create: async (value) => {
+        const id = created.length === 0 ? "child" : `child-${created.length + 1}`
         const info = {
-          id: "child",
+          id,
           agent: value.agent,
           parentID: value.parentID,
           model: value.model,
           location: value.location,
         }
-        sessions.set("child", info)
+        sessions.set(id, info)
         created.push(value)
         return info
       },
       prompt: async (value) => {
         prompts.push(value)
       },
-      wait: input.wait ?? (async () => {}),
-      context: async () => input.messages ?? [],
+      wait: async ({ sessionID }) => {
+        const index = waits++
+        await input.wait?.(sessionID, index)
+      },
+      context: async ({ sessionID }) =>
+        typeof input.messages === "function" ? input.messages(sessionID) : (input.messages ?? []),
       interrupt: async ({ sessionID }) => {
         interrupted.push(sessionID)
       },
@@ -328,5 +335,209 @@ describe("delegating a task", () => {
 
     expect(test.worktrees).toEqual([])
     expect(test.created[0]).toMatchObject({ location: { directory: "C:/repo" } })
+  })
+})
+
+describe("escalation and best-of-N", () => {
+  const ladder = [
+    { model: "p/weak", quality: 1, cost: 0 },
+    { model: "p/mid", quality: 2, cost: 0 },
+    { model: "p/strong", quality: 3, cost: 0 },
+  ]
+  const report = [
+    { type: "assistant", content: [{ type: "text", text: '{"status":"done","summary":"ok"}' }] },
+  ]
+
+  it("retries on the next ladder rung in the same worktree", async () => {
+    const test = harness({
+      messages: report,
+      wait: async (_session, index) => {
+        if (index === 0) throw new Error("tests failed")
+      },
+    })
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        modelFor: () => ({ providerID: "p", id: "weak" }),
+        ladderFor: () => ladder,
+        worktreeFor: () => true,
+      },
+      "caller",
+      { role: "worker", brief: "fix it", files: [], verify: [] },
+    )
+
+    expect(test.created).toHaveLength(2)
+    expect(test.created.map((value) => (value as { model?: unknown }).model)).toEqual([
+      { providerID: "p", id: "weak" },
+      { providerID: "p", id: "mid" },
+    ])
+    // The retry reuses the checkout instead of paying for a second one.
+    expect(test.worktrees).toHaveLength(1)
+    expect(
+      new Set(test.moved.map((value) => (value as { directory: string }).directory)).size,
+    ).toBe(1)
+    expect(result).toMatchObject({
+      status: "done",
+      attempts: 2,
+      models: ["p/weak", "p/mid"],
+    })
+    expect((test.prompts[1] as { text: string }).text).toContain("Attempt 1 failed: tests failed")
+  })
+
+  it("stops at the escalation cap and removes the worktree", async () => {
+    const test = harness({
+      wait: async () => {
+        throw new Error("always fails")
+      },
+    })
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        modelFor: () => ({ providerID: "p", id: "weak" }),
+        ladderFor: () => ladder,
+        worktreeFor: () => true,
+      },
+      "caller",
+      { role: "worker", brief: "fix it", files: [], verify: [] },
+    )
+
+    // First attempt plus two escalations.
+    expect(test.created).toHaveLength(3)
+    expect(result).toMatchObject({
+      status: "failed",
+      attempts: 3,
+      models: ["p/weak", "p/mid", "p/strong"],
+    })
+    expect(test.removedWorktrees).toHaveLength(1)
+  })
+
+  it("escalates when the child finishes but reports blocked work", async () => {
+    const test = harness({
+      messages: (sessionID) =>
+        sessionID === "child"
+          ? [
+              {
+                type: "assistant",
+                content: [
+                  { type: "text", text: '{"status":"blocked","blockers":["missing API key"]}' },
+                ],
+              },
+            ]
+          : report,
+    })
+
+    const result = await delegateTask(
+      test.context,
+      {
+        ...options,
+        modelFor: () => ({ providerID: "p", id: "weak" }),
+        ladderFor: () => ladder,
+      },
+      "caller",
+      { role: "worker", brief: "fix it", files: [], verify: [] },
+    )
+
+    expect(test.created).toHaveLength(2)
+    expect(result).toMatchObject({ status: "done", attempts: 2, data: { status: "done" } })
+    expect((test.prompts[1] as { text: string }).text).toContain(
+      "the report is blocked: missing API key",
+    )
+  })
+
+  it("does not escalate without a ladder", async () => {
+    const test = harness({
+      wait: async () => {
+        throw new Error("nope")
+      },
+    })
+
+    const result = await delegateTask(test.context, options, "caller", {
+      role: "worker",
+      brief: "x",
+      files: [],
+      verify: [],
+    })
+
+    expect(test.created).toHaveLength(1)
+    expect(result).toMatchObject({ status: "failed", attempts: 1 })
+  })
+
+  it("runs several read-only candidates and keeps the best report", async () => {
+    const test = harness({
+      messages: (sessionID) =>
+        sessionID === "child"
+          ? [
+              {
+                type: "assistant",
+                content: [
+                  {
+                    type: "text",
+                    text: '{"verdict":"fail","findings":[{"severity":"blocker","issue":"bug"}]}',
+                  },
+                ],
+              },
+            ]
+          : [
+              {
+                type: "assistant",
+                content: [{ type: "text", text: '{"verdict":"pass","findings":[]}' }],
+              },
+            ],
+    })
+
+    const result = await delegateTask(
+      test.context,
+      { ...options, candidatesFor: () => 3 },
+      "caller",
+      { role: "reviewer", brief: "review the diff", files: [], verify: [] },
+    )
+
+    expect(test.created).toHaveLength(3)
+    expect(result.sessionID).toBe("child-2")
+    expect(result.attempts).toBe(3)
+    expect(result.selection?.chosen).toBe("child-2")
+    expect(result.selection?.ranked[0]).toBe("child-2")
+    expect(result.selection?.reason).toBe("passing tests")
+    expect(result.selection?.idea).toContain("Keep your patch child-2")
+  })
+
+  it("never fans out a writer", async () => {
+    const test = harness({})
+
+    await delegateTask(test.context, { ...options, candidatesFor: () => 3 }, "caller", {
+      role: "worker",
+      brief: "edit",
+      files: [],
+      verify: [],
+    })
+
+    expect(test.created).toHaveLength(1)
+  })
+
+  it("never fans out when the role has a worktree", async () => {
+    const test = harness({})
+
+    await delegateTask(
+      test.context,
+      { ...options, candidatesFor: () => 3, worktreeFor: () => true },
+      "caller",
+      { role: "reviewer", brief: "review", files: [], verify: [] },
+    )
+
+    expect(test.created).toHaveLength(1)
+  })
+
+  it("plans N children only for a read-only fan-out", () => {
+    const fanOut = { ...options, candidatesFor: () => 3 }
+
+    expect(plannedCandidates(fanOut, "reviewer")).toBe(3)
+    expect(plannedCandidates(fanOut, "scout")).toBe(3)
+    expect(plannedCandidates(fanOut, "worker")).toBe(1)
+    expect(plannedCandidates({ ...options, candidatesFor: () => 9 }, "planner")).toBe(3)
+    expect(plannedCandidates(options, "reviewer")).toBe(1)
   })
 })

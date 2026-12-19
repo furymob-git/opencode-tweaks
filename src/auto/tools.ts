@@ -7,6 +7,7 @@ import {
   type DelegateSessionContext,
   delegateTask,
   parseDelegateInput,
+  plannedCandidates,
 } from "./delegate"
 import type { SpanInput } from "./trace"
 
@@ -68,7 +69,9 @@ export function delegateTool(
 
       const started = Date.now()
       const model = options.modelFor(input.role)
-      const estimate = options.estimateFor?.(input.role, input.files.length) ?? 0
+      const estimate =
+        (options.estimateFor?.(input.role, input.files.length) ?? 0) *
+        plannedCandidates(options, input.role)
       const decision = await options.budget?.()
 
       if (decision && !canAfford(decision, estimate)) {
@@ -115,6 +118,9 @@ export function delegateTool(
           "auto.status": result.status,
           "auto.worktree": result.worktree !== undefined,
           "auto.committed": result.committed === true,
+          "auto.attempts": result.attempts ?? 1,
+          "auto.models": result.models?.length ?? (model ? 1 : 0),
+          ...(result.selection ? { "auto.selection": result.selection.reason } : {}),
         },
         input: briefText(input),
         ...(result.report ? { output: result.report } : {}),
