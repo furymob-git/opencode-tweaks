@@ -192,6 +192,8 @@ export interface RefreshInput {
 export interface AutoBench {
   /** Reads the cache once. No network, safe on every configure. */
   load(): Promise<void>
+  /** Whether any enabled source is missing or past its window. No network. */
+  stale(policy: BenchPolicy): boolean
   /** Fetches stale or forced sources, then aggregates for the catalog. */
   refresh(input: RefreshInput): Promise<BenchReport>
   /** Re-aggregates the cache for a catalog and policy. No network. */
@@ -355,6 +357,12 @@ export function startAutoBench(options: AutoBenchOptions): AutoBench {
   return {
     async load() {
       await ensureLoaded()
+    },
+
+    stale(policy) {
+      if (!policy.enabled) return false
+      const ids = ALL_SOURCES.filter((id) => policy.sources.has(id))
+      return staleSources(cache, ids, policy.days, now()).length > 0
     },
 
     refresh(input) {

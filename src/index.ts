@@ -77,6 +77,46 @@ export default Plugin.define({
     const autoAgents = startAutoAgents(context)
     const autoPlans = createPlanStore()
 
+    // Lazy refresh: benchmarks are fetched only when a source is missing or
+    // past its cache window, in the background, so a turn never waits for the
+    // network. One refresh at a time; the next configure retries a failure.
+    let benchRefresh: Promise<void> | undefined
+    function refreshBenchmarks(): Promise<void> {
+      if (benchRefresh) return benchRefresh
+      const started = Date.now()
+
+      benchRefresh = (async () => {
+        try {
+          const report = await autoBench.refresh({
+            catalog: identityCatalog(autoAgents.models()),
+            policy: benchPolicy(),
+          })
+          // New profiles can change every role's model.
+          await autoAgents.apply(autoPolicy, routingFor)
+          autoTrace.span({
+            turn: "auto",
+            id: `benchmarks-auto-${started}`,
+            name: "auto.benchmarks",
+            kind: "model",
+            status: "ok",
+            durationMs: Date.now() - started,
+            attributes: {
+              "auto.profiles": report.profiles,
+              "auto.coverage": report.coverage,
+              "auto.sources": report.sources.filter((source) => source.ok).length,
+              "auto.auto": true,
+            },
+          })
+        } catch {
+          // Offline or a broken source: the cached profiles stay in use.
+        }
+      })().finally(() => {
+        benchRefresh = undefined
+      })
+
+      return benchRefresh
+    }
+
     // The quota is a provider call, so one read serves every delegation for a
     // minute. A missing quota simply leaves the daily cap in charge.
     let quotaCache: { at: number; remaining?: number } = { at: 0 }
@@ -171,6 +211,9 @@ export default Plugin.define({
         autoPolicy = applyPolicy(autoPolicy, input)
         if (autoPolicy.benchmarks === "auto") await autoBench.load()
         await autoAgents.apply(autoPolicy, routingFor)
+        if (autoPolicy.benchmarks === "auto" && autoBench.stale(benchPolicy())) {
+          void refreshBenchmarks()
+        }
         await autoTools.apply(autoPolicy.enabled)
         autoTrace.span({
           turn: "auto",

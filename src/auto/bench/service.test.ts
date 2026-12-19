@@ -171,6 +171,22 @@ describe("benchmark service", () => {
     expect(second.report().profiles).toBe(4)
   })
 
+  it("reports when a source is missing or past its window", async () => {
+    const storage = memory()
+    const start = startAutoBench({ storage, fetch: fakeFetch().fetch, now: () => 1000 })
+    await start.load()
+    expect(start.stale(policy())).toBe(true)
+    await start.refresh({ catalog, policy: policy() })
+    expect(start.stale(policy())).toBe(false)
+    expect(start.stale(policy({ enabled: false }))).toBe(false)
+
+    const day = 86_400_000
+    const later = startAutoBench({ storage, fetch: fakeFetch().fetch, now: () => 1000 + 8 * day })
+    await later.load()
+    expect(later.stale(policy())).toBe(true)
+    expect(later.stale(policy({ days: 30 }))).toBe(false)
+  })
+
   it("serializes concurrent refreshes", async () => {
     const fake = fakeFetch()
     const bench = startAutoBench({ storage: memory(), fetch: fake.fetch, now: () => 1000 })
