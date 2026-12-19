@@ -105,6 +105,13 @@ function harness() {
     event: {
       subscribe: () => (async function* () {})(),
     },
+    tool: {
+      hook: async (name: string) => ({
+        dispose: async () => {
+          disposals.push(`hook:${name}`)
+        },
+      }),
+    },
     session: {
       list: async () => [],
       get: async () => undefined,
@@ -166,6 +173,7 @@ describe("server setup", () => {
       Portable.id,
       Auto.id,
       "hook:experimental.idle",
+      "hook:execute.after",
       "agent:transform",
       Quota.id,
     ])
