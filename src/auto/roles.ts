@@ -178,15 +178,18 @@ function permissionsFor(definition: AutoAgentDefinition): AutoAgent["permissions
 /** The model chosen for each role this configuration. */
 export type AutoTeam = ReadonlyMap<string, AutoModel | undefined>
 
+/** The models the user left enabled in the pool and provider lists. */
+export function allowedModels(models: readonly AutoModel[], policy: AutoPolicy): AutoModel[] {
+  return models.filter(
+    (model) =>
+      policy.modelPool[`${model.providerID}/${model.id}`] !== false &&
+      policy.providers[model.providerID] !== false,
+  )
+}
+
 /** Picks one model per role from the pool, under the profile's hard filters. */
 export function resolveTeam(models: readonly AutoModel[], policy: AutoPolicy): AutoTeam {
-  const allowed = models
-    .filter(
-      (model) =>
-        policy.modelPool[`${model.providerID}/${model.id}`] !== false &&
-        policy.providers[model.providerID] !== false,
-    )
-    .map((model) => `${model.providerID}/${model.id}`)
+  const allowed = allowedModels(models, policy).map((model) => `${model.providerID}/${model.id}`)
 
   const team = new Map<string, AutoModel | undefined>()
   for (const definition of AUTO_AGENTS) {
@@ -255,6 +258,8 @@ export interface AutoAgents {
   apply(policy: AutoPolicy): Promise<void>
   /** The model chosen per role by the last applied policy. */
   team(): AutoTeam
+  /** The whole catalog of the last apply, before any filter. */
+  models(): readonly AutoModel[]
   dispose(): Promise<void>
 }
 
@@ -262,6 +267,7 @@ export interface AutoAgents {
 export function startAutoAgents(context: AutoAgentContext): AutoAgents {
   let registration: { dispose(): Promise<void> } | undefined
   let team: AutoTeam = new Map()
+  let pool: readonly AutoModel[] = []
   let pending: Promise<void> = Promise.resolve()
 
   // Registered once per instance, before any configured team.
@@ -272,7 +278,8 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
     registration = undefined
 
     const listed = await context.model.list()
-    team = resolveTeam(modelPool(listed.data), policy)
+    pool = modelPool(listed.data)
+    team = resolveTeam(pool, policy)
 
     registration = await context.agent.transform((editor) => {
       applyTeam(editor, team, policy.enabled)
@@ -285,6 +292,7 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
       return pending
     },
     team: () => team,
+    models: () => pool,
     async dispose() {
       await registration?.dispose()
       registration = undefined

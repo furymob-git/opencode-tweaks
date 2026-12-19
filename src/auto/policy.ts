@@ -5,6 +5,7 @@ export type PlanFirst = "auto" | "always" | "never"
 export type ParallelSetting = "auto" | 1 | 2 | 3 | 4 | 5 | 6
 export type SubagentHistory = "keep" | "archive"
 export type WorktreeSetting = "auto" | "always" | "off"
+export type BestOfNSetting = "auto" | "off" | 2 | 3
 
 /** What the TUI last told the server about Auto. */
 export interface AutoPolicy {
@@ -12,6 +13,7 @@ export interface AutoPolicy {
   readonly profile: AutoProfile
   readonly planFirst: PlanFirst
   readonly maxParallel: ParallelSetting
+  readonly bestOfN: BestOfNSetting
   readonly subagentHistory: SubagentHistory
   readonly worktrees: WorktreeSetting
   readonly pruning: boolean
@@ -35,6 +37,7 @@ export function defaultPolicy(): AutoPolicy {
     profile: "balanced",
     planFirst: "auto",
     maxParallel: "auto",
+    bestOfN: "auto",
     subagentHistory: "archive",
     worktrees: "auto",
     pruning: true,
@@ -80,6 +83,12 @@ function historyValue(value: unknown, fallback: SubagentHistory): SubagentHistor
   return value === "keep" || value === "archive" ? value : fallback
 }
 
+function bestOfNValue(value: unknown, fallback: BestOfNSetting): BestOfNSetting {
+  if (value === "auto" || value === "off") return value
+  const number = typeof value === "number" ? value : Number(value)
+  return number === 2 || number === 3 ? number : fallback
+}
+
 function worktreeValue(value: unknown, fallback: WorktreeSetting): WorktreeSetting {
   return value === "auto" || value === "always" || value === "off" ? value : fallback
 }
@@ -94,6 +103,7 @@ export function applyPolicy(current: AutoPolicy, input: unknown): AutoPolicy {
     profile: isAutoProfile(value.profile) ? value.profile : current.profile,
     planFirst: planFirstValue(value.planFirst, current.planFirst),
     maxParallel: parallelValue(value.maxParallel, current.maxParallel),
+    bestOfN: bestOfNValue(value.bestOfN, current.bestOfN),
     subagentHistory: historyValue(value.subagentHistory, current.subagentHistory),
     worktrees: worktreeValue(value.worktrees, current.worktrees),
     pruning: booleanValue(value.pruning, current.pruning),
@@ -147,4 +157,18 @@ function tokensValue(value: unknown, fallback: number): number {
 export function parallelWidth(setting: ParallelSetting, ready: number): number {
   const cap = setting === "auto" ? 3 : setting
   return Math.max(1, Math.min(cap, ready))
+}
+
+/**
+ * Best-of-N candidates for a role. Only read-only roles fan out: writers would
+ * collide on the same files. Auto asks for more when the profile rewards
+ * quality, and Free or Eco never pays for extra calls.
+ */
+export function bestOfNCount(setting: BestOfNSetting, profile: AutoProfile, role: string): number {
+  if (role !== "scout" && role !== "planner" && role !== "reviewer") return 1
+  if (setting === "off") return 1
+  if (setting === 2 || setting === 3) return setting
+  if (profile === "result") return 3
+  if (profile === "balanced" || profile === "unlimited") return 2
+  return 1
 }

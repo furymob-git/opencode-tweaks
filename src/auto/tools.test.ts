@@ -96,6 +96,26 @@ describe("auto tools", () => {
     })
   })
 
+  it("charges a best-of-N fan-out as several tasks", async () => {
+    const tool = delegateTool(context, {
+      agentFor: (role) => `auto-${role}`,
+      modelFor: () => undefined,
+      budget: async () => ({ cap: 2, remainingToday: 2, quotaFactor: 1, reason: "turn cap" }),
+      estimateFor: () => 1,
+      candidatesFor: () => 3,
+    })
+
+    const result = await tool.execute(
+      { role: "reviewer", brief: "review" },
+      { sessionID: "caller" },
+    )
+    expect(JSON.parse(String((result.content[0] as { text: string }).text))).toMatchObject({
+      status: "rejected",
+      estimate: 3,
+      cap: 2,
+    })
+  })
+
   it("adds the tool when Auto is enabled and removes it when disabled", async () => {
     const calls: string[] = []
     const tool: AutoTool = {

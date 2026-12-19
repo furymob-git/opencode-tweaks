@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyPolicy, defaultPolicy, parallelWidth } from "./policy"
+import { applyPolicy, bestOfNCount, defaultPolicy, parallelWidth } from "./policy"
 
 describe("auto policy", () => {
   it("starts off and balanced", () => {
@@ -8,6 +8,7 @@ describe("auto policy", () => {
       profile: "balanced",
       planFirst: "auto",
       maxParallel: "auto",
+      bestOfN: "auto",
       subagentHistory: "archive",
       worktrees: "auto",
       pruning: true,
@@ -29,6 +30,7 @@ describe("auto policy", () => {
       profile: "free",
       planFirst: "always",
       maxParallel: 2,
+      bestOfN: "auto",
       subagentHistory: "keep",
       worktrees: "always",
       pruning: false,
@@ -48,6 +50,7 @@ describe("auto policy", () => {
       profile: "free",
       planFirst: "always",
       maxParallel: 2,
+      bestOfN: "auto",
       subagentHistory: "keep",
       worktrees: "always",
       pruning: false,
@@ -80,6 +83,7 @@ describe("auto policy", () => {
       profile: "result",
       planFirst: "never",
       maxParallel: 4,
+      bestOfN: "auto",
       subagentHistory: "archive",
       worktrees: "auto",
       pruning: true,
@@ -101,5 +105,22 @@ describe("auto policy", () => {
     expect(parallelWidth("auto", 1)).toBe(1)
     expect(parallelWidth(4, 2)).toBe(2)
     expect(parallelWidth(4, 9)).toBe(4)
+  })
+
+  it("parses the best-of-N setting", () => {
+    expect(applyPolicy(defaultPolicy(), { bestOfN: 3 }).bestOfN).toBe(3)
+    expect(applyPolicy(defaultPolicy(), { bestOfN: "2" }).bestOfN).toBe(2)
+    expect(applyPolicy(defaultPolicy(), { bestOfN: "off" }).bestOfN).toBe("off")
+    expect(applyPolicy(defaultPolicy(), { bestOfN: 7 }).bestOfN).toBe("auto")
+  })
+
+  it("fans out only read-only roles and only when the profile pays for quality", () => {
+    expect(bestOfNCount("auto", "result", "reviewer")).toBe(3)
+    expect(bestOfNCount("auto", "balanced", "scout")).toBe(2)
+    expect(bestOfNCount("auto", "free", "scout")).toBe(1)
+    expect(bestOfNCount("auto", "eco", "planner")).toBe(1)
+    expect(bestOfNCount("auto", "result", "worker")).toBe(1)
+    expect(bestOfNCount("off", "result", "reviewer")).toBe(1)
+    expect(bestOfNCount(2, "free", "reviewer")).toBe(2)
   })
 })

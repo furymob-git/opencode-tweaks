@@ -129,6 +129,7 @@ export const Auto = Rpc.define({
           profile: { type: "string", enum: ["free", "eco", "balanced", "result", "unlimited"] },
           planFirst: { type: "string", enum: ["auto", "always", "never"] },
           maxParallel: { type: "string", enum: ["auto", "1", "2", "3", "4", "5", "6"] },
+          bestOfN: { type: "string", enum: ["auto", "off", "2", "3"] },
           subagentHistory: { type: "string", enum: ["keep", "archive"] },
           worktrees: { type: "string", enum: ["auto", "always", "off"] },
           pruning: { type: "boolean" },

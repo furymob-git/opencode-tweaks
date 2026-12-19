@@ -196,15 +196,15 @@ function contextFit(model: AutoModel, context: number | undefined): number {
 }
 
 /**
- * The best model for a need under a profile. Free and Eco sort by cost first;
+ * Every model that serves a need, best first. Free and Eco sort by cost first;
  * Result prefers reasoning variants and context; Balanced trades both.
  * Ties break on provider and model ID so a choice is reproducible.
  */
-export function pickModel(
+export function rankModels(
   models: readonly AutoModel[],
   need: ModelNeed,
   options: PickOptions,
-): AutoModel | undefined {
+): AutoModel[] {
   const excludedList = options.excluded ?? []
   const allowed = options.allowed
   const candidates = models.filter(
@@ -216,7 +216,7 @@ export function pickModel(
         allowed.includes(`${model.providerID}/${model.id}`)) &&
       (options.profile !== "free" || isFreeModel(model)),
   )
-  if (candidates.length === 0) return undefined
+  if (candidates.length === 0) return []
 
   const context = need.context ?? 0
   const ceiling = Math.max(
@@ -249,5 +249,14 @@ export function pickModel(
   return [...candidates].sort(
     (a, b) =>
       score(b) - score(a) || a.providerID.localeCompare(b.providerID) || a.id.localeCompare(b.id),
-  )[0]
+  )
+}
+
+/** The best model for a need under a profile, or undefined when none fits. */
+export function pickModel(
+  models: readonly AutoModel[],
+  need: ModelNeed,
+  options: PickOptions,
+): AutoModel | undefined {
+  return rankModels(models, need, options)[0]
 }
