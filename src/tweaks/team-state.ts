@@ -182,6 +182,63 @@ export function roleOf(agent: string | undefined): string {
   return agent
 }
 
+/** The order the roster is shown in, conductor aside. */
+const ROLE_ORDER = ["auto-scout", "auto-planner", "auto-worker", "auto-reviewer", "auto-integrator"]
+
+export interface TeamRole {
+  readonly id: string
+  readonly role: string
+  readonly model?: { providerID: string; id: string; variant?: string }
+}
+
+/** The Auto role agents with their routed models, in team order. */
+export function teamRoster(
+  agents: readonly {
+    id: string
+    model?: { providerID: string; id: string; variant?: string }
+  }[],
+): TeamRole[] {
+  const rank = (id: string) => {
+    const index = ROLE_ORDER.indexOf(id)
+    return index < 0 ? ROLE_ORDER.length : index
+  }
+
+  return agents
+    .filter((agent) => agent.id.startsWith("auto-"))
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id))
+    .map((agent) => ({
+      id: agent.id,
+      role: roleOf(agent.id),
+      ...(agent.model ? { model: agent.model } : {}),
+    }))
+}
+
+/**
+ * Whether the composer currently sits on Auto, before any message is sent.
+ * The session agent only changes on submit, so the live model selection is
+ * compared with the model Auto routed; a session already on Auto counts even
+ * if the user overrode its model afterwards.
+ */
+export function isAutoActive(input: {
+  readonly sessionAgent?: string
+  readonly live?: { readonly providerID: string; readonly modelID: string }
+  readonly agents?: readonly {
+    id: string
+    model?: { providerID: string; id: string }
+  }[]
+}): boolean {
+  if (input.sessionAgent === "auto") return true
+
+  const live = input.live
+  const routed = input.agents?.find((agent) => agent.id === "auto")?.model
+  return (
+    live !== undefined &&
+    routed !== undefined &&
+    routed.providerID === live.providerID &&
+    routed.id === live.modelID
+  )
+}
+
 /** A model reference without its provider, shortened for a narrow column. */
 export function shortModel(
   model: { providerID?: string; id?: string; variant?: string } | undefined,

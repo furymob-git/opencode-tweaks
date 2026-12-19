@@ -4,11 +4,13 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { autoSetting, autoTweak } from "./auto"
 import type { SettingsStore } from "./settings"
 import {
+  isAutoActive,
   peekLines,
   readTeam,
   roleOf,
   shortModel,
   teamFamily,
+  teamRoster,
   teamRows,
   teamSummary,
 } from "./team-state"
@@ -65,43 +67,80 @@ export function TeamPanel(props: {
   const nodes = createMemo(() => family(props.context, props.input.sessionID))
   const rows = createMemo(() => teamRows(nodes()))
   const header = createMemo(() => teamSummary(nodes(), now()))
+  const agents = createMemo(() => props.context.data.location.agent.list() ?? [])
+  const roster = createMemo(() => teamRoster(agents()))
+  // The panel shows before the first message: the composer's live selection
+  // already says whether the user sits on Auto.
+  const autoActive = createMemo(() => {
+    const session = props.context.data.session.get(props.input.sessionID)
+    const live = props.context.ui.model.current()
+    return isAutoActive({
+      ...(session?.agent ? { sessionAgent: session.agent } : {}),
+      ...(live ? { live } : {}),
+      agents: agents(),
+    })
+  })
 
   return (
-    <Show when={enabled() && rows().length > 0}>
+    <Show when={enabled() && (autoActive() || rows().length > 0)}>
       <box flexDirection="column">
         <box flexDirection="row" onMouseUp={() => setCollapsed((value) => !value)}>
           <text attributes={TextAttributes.BOLD} fg={theme().text.base}>
             {collapsed() ? "▶" : "▼"} Auto
           </text>
           <text fg={theme().text.muted}>
-            {` · ${header().running} running · ${header().idle} done · ${header().elapsed}`}
+            {rows().length > 0
+              ? ` · ${header().running} running · ${header().idle} done · ${header().elapsed}`
+              : " · idle"}
           </text>
         </box>
         <Show when={!collapsed()}>
-          <For each={rows().slice(0, 8)}>
-            {(row) => (
-              <box
-                flexDirection="row"
-                gap={1}
-                onMouseUp={() => props.view.open(row.id)}
-                onMouseDown={() => props.view.select(row.id)}
-              >
-                <text
-                  fg={
-                    row.status === "running" ? theme().text.feedback.info.base : theme().text.muted
-                  }
-                >
-                  {row.status === "running" ? "●" : "○"}
-                </text>
-                <text fg={theme().text.base}>
-                  {`${"  ".repeat(Math.max(0, row.depth - 1))}${roleOf(row.agent)}`}
-                </text>
-                <text fg={theme().text.muted}>{shortModel(row.model)}</text>
+          <Show
+            when={rows().length > 0}
+            fallback={
+              <box flexDirection="column">
+                <For each={roster()}>
+                  {(role) => (
+                    <box flexDirection="row" gap={1}>
+                      <text fg={theme().text.muted}>○</text>
+                      <text fg={theme().text.base}>{role.role}</text>
+                      <text fg={theme().text.muted}>{shortModel(role.model)}</text>
+                    </box>
+                  )}
+                </For>
+                <Show when={roster().length === 0}>
+                  <text fg={theme().text.muted}>No roles registered.</text>
+                </Show>
               </box>
-            )}
-          </For>
-          <Show when={rows().length > 8}>
-            <text fg={theme().text.muted}>{`… ${rows().length - 8} more`}</text>
+            }
+          >
+            <For each={rows().slice(0, 8)}>
+              {(row) => (
+                <box
+                  flexDirection="row"
+                  gap={1}
+                  onMouseUp={() => props.view.open(row.id)}
+                  onMouseDown={() => props.view.select(row.id)}
+                >
+                  <text
+                    fg={
+                      row.status === "running"
+                        ? theme().text.feedback.info.base
+                        : theme().text.muted
+                    }
+                  >
+                    {row.status === "running" ? "●" : "○"}
+                  </text>
+                  <text fg={theme().text.base}>
+                    {`${"  ".repeat(Math.max(0, row.depth - 1))}${roleOf(row.agent)}`}
+                  </text>
+                  <text fg={theme().text.muted}>{shortModel(row.model)}</text>
+                </box>
+              )}
+            </For>
+            <Show when={rows().length > 8}>
+              <text fg={theme().text.muted}>{`… ${rows().length - 8} more`}</text>
+            </Show>
           </Show>
         </Show>
       </box>
