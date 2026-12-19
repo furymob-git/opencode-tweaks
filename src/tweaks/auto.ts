@@ -83,7 +83,7 @@ export const autoTweak = defineTweak({
       id: "worktrees",
       title: "Worktree isolation",
       description:
-        "Give each writing worker its own git worktree so parallel tasks never touch the same files. Auto isolates writers only, Always every role, Off runs everything in the workspace.",
+        "Give a writing worker its own git worktree only when another writer runs at the same time, so parallel tasks never touch the same files. Auto isolates an overlapping writer, Always every role, Off runs everything in the workspace.",
       category: "General",
       kind: "select",
       values: ["auto", "always", "off"],

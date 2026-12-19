@@ -97,8 +97,15 @@ describe("auto team", () => {
     expect(conductor?.mode).toBe("primary")
     expect(conductor?.hidden).toBe(false)
     expect(conductor?.system).toMatch(/conductor/)
-    expect(conductor?.permissions).toContainEqual({
+    // Adaptive: the conductor may do a small task itself, but cannot spawn
+    // arbitrary subagents outside the routed team.
+    expect(conductor?.permissions).not.toContainEqual({
       action: "edit",
+      resource: "*",
+      effect: "deny",
+    })
+    expect(conductor?.permissions).toContainEqual({
+      action: "subagent",
       resource: "*",
       effect: "deny",
     })

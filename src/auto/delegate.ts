@@ -116,7 +116,9 @@ export interface DelegateOptions {
   readonly maxDepth?: number
   readonly timeoutMs?: number
   /** Whether this role gets its own worktree. Defaults to no isolation. */
-  readonly worktreeFor?: (role: DelegateRole) => boolean
+  readonly worktreeFor?: (role: DelegateRole, parallel: boolean) => boolean
+  /** Writers in flight, shared per plugin instance, for that decision. */
+  readonly activeWriters?: { value: number }
   /** Commits the worker's changes so the branch can be integrated. */
   readonly commit?: (input: CommitInput) => Promise<CommitResult>
   /** Quality ladder for a role, weakest first. Escalation only runs when set. */
@@ -804,6 +806,28 @@ export async function delegateTask(
   callerSessionID: string,
   input: DelegateInput,
 ): Promise<DelegateResult> {
+  // A writer that starts while another one runs is isolated; a lone writer
+  // edits the workspace directly. The count is read and raised synchronously,
+  // so two calls started in the same step cannot both see zero.
+  const writer = isWriterRole(input.role)
+  const counter = options.activeWriters
+  const parallel = writer && (counter?.value ?? 0) > 0
+  if (writer && counter) counter.value++
+
+  try {
+    return await runDelegation(context, options, callerSessionID, input, parallel)
+  } finally {
+    if (writer && counter) counter.value--
+  }
+}
+
+async function runDelegation(
+  context: DelegateSessionContext,
+  options: DelegateOptions,
+  callerSessionID: string,
+  input: DelegateInput,
+  parallel: boolean,
+): Promise<DelegateResult> {
   const caller = record(await context.session.get({ sessionID: callerSessionID }))
   if (!caller) return rejected(input.role, "caller session not found")
   if (caller.agent !== "auto") {
@@ -821,7 +845,8 @@ export async function delegateTask(
   const directory = stringValue(location?.directory)
   const projectID = stringValue(caller.projectID)
   const wantsWorktree =
-    (input.worktree ?? options.worktreeFor?.(input.role) ?? false) && context.worktree !== undefined
+    (input.worktree ?? options.worktreeFor?.(input.role, parallel) ?? false) &&
+    context.worktree !== undefined
 
   const taskBranch = worktreeID(callerSessionID, input.role, `${input.title ?? ""}\n${input.brief}`)
   let worktree: WorktreeRef | undefined

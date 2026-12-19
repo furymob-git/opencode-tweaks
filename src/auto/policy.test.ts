@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyPolicy, bestOfNCount, defaultPolicy, parallelWidth } from "./policy"
+import { applyPolicy, bestOfNCount, defaultPolicy, parallelWidth, wantWorktree } from "./policy"
 
 describe("auto policy", () => {
   it("starts off and balanced", () => {
@@ -112,6 +112,15 @@ describe("auto policy", () => {
       modelSpeed: {},
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
+  })
+
+  it("isolates a writer only when writers overlap", () => {
+    expect(wantWorktree("auto", "worker")).toBe(false)
+    expect(wantWorktree("auto", "worker", true)).toBe(true)
+    expect(wantWorktree("auto", "integrator", true)).toBe(true)
+    expect(wantWorktree("auto", "scout", true)).toBe(false)
+    expect(wantWorktree("always", "scout")).toBe(true)
+    expect(wantWorktree("off", "worker", true)).toBe(false)
   })
 
   it("widens the wave from the setting and the ready tasks", () => {
