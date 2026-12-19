@@ -1,5 +1,7 @@
-import { type AutoModel, type ModelNeed, modelPool, pickModel } from "./models"
+import type { ModelProfile } from "./bench/types"
+import { type AutoModel, type ModelNeed, modelPool, pickModel, variantFor } from "./models"
 import type { AutoPolicy } from "./policy"
+import type { RoutingWeights } from "./scoring"
 
 /**
  * The parts of the host agent editor Auto uses. Declared structurally so the
@@ -63,7 +65,11 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Conducts a team of subagents: plans, routes models, delegates and verifies.",
     system:
       'You are Auto, the conductor. You never edit files yourself. Decide the task size first. For context, use auto_delegate with role "scout". For a plan, use role "planner", then store its graph with auto_plan: the tool validates it and returns the waves. Execute the waves in order, one auto_delegate per task with role "worker" (or "reviewer" for a review), passing owned files, acceptance criteria and verification commands. When the branches are finished, call auto_integrate with each branch, its files and its worktree. Give a precise brief and keep your own context small: point to paths instead of pasting files. Finish with a short report: what changed, tests, cost and anything blocked.',
-    need: { tools: true, context: 32_000 },
+    need: {
+      tools: true,
+      context: 32_000,
+      skills: { reasoning: 0.6, instruction: 0.5, agentic: 0.4, tools: 0.4 },
+    },
     steps: 24,
     template: ["build", "plan"],
     deny: ["edit", "write", "patch", "bash", "shell"],
@@ -76,7 +82,11 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Maps the repository and returns a compact context pack.",
     system:
       'You are the Auto scout. Map the repository for one question: the files, symbols, commands and tests that matter. Return a compact JSON pack: {"files":[{"path":"...","why":"...","symbols":["..."],"excerpts":[{"range":"10-40","text":"..."}]}],"notes":["..."],"commands":{"test":"...","typecheck":"..."}}. Never edit files. Prefer grep and glob over reading whole files, and stay inside the token budget.',
-    need: { tools: true, context: 64_000 },
+    need: {
+      tools: true,
+      context: 64_000,
+      skills: { agentic: 0.5, instruction: 0.5, tools: 0.5, coding: 0.2 },
+    },
     steps: 12,
     template: ["explore", "general"],
     deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
@@ -89,7 +99,10 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Turns a goal and a context pack into a verifiable task graph.",
     system:
       'You are the Auto planner. Given a goal and a context pack, return only strict JSON: {"goal":"...","size":"small|medium|large","needsPlan":true,"tasks":[{"id":"t1","title":"...","kind":"research|edit|verify|review","files":["src/a.ts"],"deps":[],"role":"worker","acceptance":"...","verify":["npm test -- a.test.ts"],"isolation":"worktree"}]}. Assign every file to one task, add dependencies when two tasks touch the same file, and keep only tasks that can be verified. No prose outside the JSON.',
-    need: { context: 24_000 },
+    need: {
+      context: 24_000,
+      skills: { reasoning: 0.8, instruction: 0.6, knowledge: 0.4 },
+    },
     steps: 4,
     template: ["plan", "general"],
     deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
@@ -102,7 +115,11 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Implements one isolated task and runs its checks.",
     system:
       'You are the Auto worker. Implement exactly one task in your worktree. Read the brief and the relevant files, make the smallest correct change, and run the verification commands. Never touch files outside the task\'s ownership and never spawn another agent. Return only JSON: {"status":"done|blocked","summary":"...","files":["..."],"tests":{"command":"...","passed":true},"blockers":["..."]}.',
-    need: { tools: true, context: 64_000 },
+    need: {
+      tools: true,
+      context: 64_000,
+      skills: { coding: 0.8, agentic: 0.6, tools: 0.5, instruction: 0.2 },
+    },
     steps: 40,
     template: ["general", "build"],
     deny: ["subagent"],
@@ -115,7 +132,11 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Reviews one diff against its acceptance criteria.",
     system:
       'You are the Auto reviewer. Review one diff against its acceptance criteria. Look for bugs, security issues, dead code and scope creep. Do not edit files. Return only JSON: {"verdict":"pass|fail","findings":[{"file":"...","line":1,"severity":"blocker|major|minor","issue":"...","fix":"..."}],"tests":"..."}. Be specific and short.',
-    need: { tools: true, context: 64_000 },
+    need: {
+      tools: true,
+      context: 64_000,
+      skills: { reasoning: 0.7, coding: 0.6, instruction: 0.5 },
+    },
     steps: 10,
     template: ["oracle", "general"],
     deny: ["edit", "write", "patch", "bash", "shell", "subagent"],
@@ -128,7 +149,11 @@ export const AUTO_AGENTS: readonly AutoAgentDefinition[] = [
     description: "Merges finished branches and runs the combined checks.",
     system:
       'You are the Auto integrator. Merge one branch at a time into the integration worktree. Rebase first, run the affected checks, and resolve only the conflicts you understand. Regenerate lockfiles with the package manager, never by hand. Return only JSON: {"status":"merged|conflict|failed","merged":["..."],"conflicts":["..."],"files":["..."],"tests":"..."}. Never push.',
-    need: { tools: true, context: 48_000 },
+    need: {
+      tools: true,
+      context: 48_000,
+      skills: { coding: 0.6, agentic: 0.5, tools: 0.4, reasoning: 0.3 },
+    },
     steps: 24,
     template: ["build", "general"],
     deny: ["subagent"],
@@ -178,6 +203,19 @@ function permissionsFor(definition: AutoAgentDefinition): AutoAgent["permissions
 /** The model chosen for each role this configuration. */
 export type AutoTeam = ReadonlyMap<string, AutoModel | undefined>
 
+/** Data the router may use beyond the catalog and the profile. */
+export interface TeamRouting {
+  readonly profiles?: ReadonlyMap<string, ModelProfile>
+  readonly speed?: Readonly<Record<string, number>>
+  readonly weights?: RoutingWeights
+  readonly contextClamp?: number
+  readonly variantRouting?: boolean
+  readonly now?: number
+}
+
+/** Builds routing data from a freshly listed pool. */
+export type RoutingFor = (pool: readonly AutoModel[]) => TeamRouting | undefined
+
 /** The models the user left enabled in the pool and provider lists. */
 export function allowedModels(models: readonly AutoModel[], policy: AutoPolicy): AutoModel[] {
   return models.filter(
@@ -188,14 +226,31 @@ export function allowedModels(models: readonly AutoModel[], policy: AutoPolicy):
 }
 
 /** Picks one model per role from the pool, under the profile's hard filters. */
-export function resolveTeam(models: readonly AutoModel[], policy: AutoPolicy): AutoTeam {
+export function resolveTeam(
+  models: readonly AutoModel[],
+  policy: AutoPolicy,
+  routing?: TeamRouting,
+): AutoTeam {
   const allowed = allowedModels(models, policy).map((model) => `${model.providerID}/${model.id}`)
+  const scoring = routing
+    ? {
+        ...(routing.profiles === undefined ? {} : { profiles: routing.profiles }),
+        ...(routing.speed === undefined ? {} : { speed: routing.speed }),
+        ...(routing.weights === undefined ? {} : { weights: routing.weights }),
+        ...(routing.contextClamp === undefined ? {} : { contextClamp: routing.contextClamp }),
+        ...(routing.now === undefined ? {} : { now: routing.now }),
+      }
+    : undefined
 
   const team = new Map<string, AutoModel | undefined>()
   for (const definition of AUTO_AGENTS) {
     team.set(
       definition.id,
-      pickModel(models, definition.need, { profile: policy.profile, allowed }),
+      pickModel(models, definition.need, {
+        profile: policy.profile,
+        allowed,
+        ...(scoring ? { scoring } : {}),
+      }),
     )
   }
   return team
@@ -207,6 +262,7 @@ function upsert(
   model: AutoModel | undefined,
   hidden: boolean,
   clearModel = false,
+  variant?: string,
 ): void {
   editor.update(definition.id, (agent) => {
     if (!agent) return
@@ -223,7 +279,11 @@ function upsert(
     agent.permissions = permissionsFor(definition)
     agent.steps = definition.steps
     if (model) {
-      agent.model = { providerID: model.providerID, id: model.id }
+      agent.model = {
+        providerID: model.providerID,
+        id: model.id,
+        ...(variant ? { variant } : {}),
+      }
     } else if (clearModel) {
       agent.model = undefined
     }
@@ -236,6 +296,7 @@ export function applyTeam(
   team: AutoTeam,
   enabled: boolean,
   conductor: "auto" | "manual" = "auto",
+  variantRouting = false,
 ): void {
   for (const definition of AUTO_AGENTS) {
     if (!enabled) {
@@ -245,13 +306,9 @@ export function applyTeam(
     // Manual keeps the user's own /model choice: the conductor gets no model
     // and a previously assigned one is cleared. The roles stay routed.
     const manual = definition.id === "auto" && conductor === "manual"
-    upsert(
-      editor,
-      definition,
-      manual ? undefined : team.get(definition.id),
-      definition.hidden,
-      manual,
-    )
+    const model = manual ? undefined : team.get(definition.id)
+    const variant = model ? variantFor(model, definition.need, variantRouting) : undefined
+    upsert(editor, definition, model, definition.hidden, manual, variant)
   }
 }
 
@@ -272,7 +329,7 @@ export function applyBaseline(editor: AutoAgentEditor): void {
 
 export interface AutoAgents {
   /** Applies a policy to the host registry. Serialized, last call wins. */
-  apply(policy: AutoPolicy): Promise<void>
+  apply(policy: AutoPolicy, routingFor?: RoutingFor): Promise<void>
   /** The model chosen per role by the last applied policy. */
   team(): AutoTeam
   /** The whole catalog of the last apply, before any filter. */
@@ -290,22 +347,29 @@ export function startAutoAgents(context: AutoAgentContext): AutoAgents {
   // Registered once per instance, before any configured team.
   const baseline = context.agent.transform((editor) => applyBaseline(editor))
 
-  async function applyNow(policy: AutoPolicy): Promise<void> {
+  async function applyNow(policy: AutoPolicy, routingFor?: RoutingFor): Promise<void> {
     await registration?.dispose()
     registration = undefined
 
     const listed = await context.model.list()
     pool = modelPool(listed.data)
-    team = resolveTeam(pool, policy)
+    const routing = routingFor?.(pool)
+    team = resolveTeam(pool, policy, routing)
 
     registration = await context.agent.transform((editor) => {
-      applyTeam(editor, team, policy.enabled, policy.conductorModel)
+      applyTeam(
+        editor,
+        team,
+        policy.enabled,
+        policy.conductorModel,
+        routing?.variantRouting ?? false,
+      )
     })
   }
 
   return {
-    apply(policy) {
-      pending = pending.then(() => applyNow(policy)).catch(() => {})
+    apply(policy, routingFor) {
+      pending = pending.then(() => applyNow(policy, routingFor)).catch(() => {})
       return pending
     },
     team: () => team,

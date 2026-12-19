@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { Show } from "solid-js"
 import { autoSetting, autoTweak } from "./tweaks/auto"
+import { openAutoBenchDialog } from "./tweaks/auto-bench-dialog"
 import { openAutoCalibrateDialog } from "./tweaks/auto-calibrate-dialog"
 import { AutoRouteSync } from "./tweaks/auto-route-sync"
 import { startAuto } from "./tweaks/auto-sync"
@@ -201,7 +202,21 @@ export default Plugin.define({
           slash: { name: "auto", arguments: true },
           enabled: () => store.read(autoTweak, autoSetting("enabled")).value === true,
           run: (input) => {
-            if (input?.trim() === "trace") {
+            const argument = input?.trim() ?? ""
+            if (argument === "benchmarks" || argument === "benchmarks refresh") {
+              void openAutoBenchDialog(context, argument === "benchmarks refresh").catch(
+                (error) => {
+                  context.ui.toast.show({
+                    variant: "error",
+                    title: "Auto",
+                    message: error instanceof Error ? error.message : String(error),
+                  })
+                },
+              )
+              return
+            }
+
+            if (argument === "trace") {
               void openAutoTraceDialog(context).catch((error) => {
                 context.ui.toast.show({
                   variant: "error",

@@ -20,6 +20,13 @@ describe("auto policy", () => {
       spentToday: 0,
       modelPool: {},
       providers: {},
+      benchmarks: "auto",
+      benchmarkDays: 7,
+      benchmarkSources: {},
+      routingWeights: {},
+      contextClamp: 200_000,
+      variantRouting: true,
+      modelSpeed: {},
     })
   })
 
@@ -60,6 +67,13 @@ describe("auto policy", () => {
       spentToday: 3,
       modelPool: { "p/fast": false },
       providers: { p: false },
+      benchmarks: "auto",
+      benchmarkDays: 7,
+      benchmarkSources: {},
+      routingWeights: {},
+      contextClamp: 200_000,
+      variantRouting: true,
+      modelSpeed: {},
     })
 
     expect(
@@ -92,6 +106,13 @@ describe("auto policy", () => {
       spentToday: 0,
       modelPool: {},
       providers: {},
+      benchmarks: "auto",
+      benchmarkDays: 7,
+      benchmarkSources: {},
+      routingWeights: {},
+      contextClamp: 200_000,
+      variantRouting: true,
+      modelSpeed: {},
     } as const
     expect(applyPolicy(current, { profile: "eco" })).toEqual({ ...current, profile: "eco" })
   })
@@ -120,6 +141,41 @@ describe("auto policy", () => {
     expect(applyPolicy(defaultPolicy(), { repairs: 0 }).repairs).toBe(0)
     expect(applyPolicy(defaultPolicy(), { repairs: 9 }).repairs).toBe(3)
     expect(applyPolicy(defaultPolicy(), { repairs: "two" }).repairs).toBe(3)
+  })
+
+  it("parses the benchmark routing settings", () => {
+    const next = applyPolicy(defaultPolicy(), {
+      benchmarks: "off",
+      benchmarkDays: 30,
+      benchmarkSources: { aider: false },
+      routingWeights: { capability: 8, bogus: 2 },
+      contextClamp: 1_000_000,
+      variantRouting: false,
+      modelSpeed: { "p/m": 42, bad: -1 },
+    })
+
+    expect(next.benchmarks).toBe("off")
+    expect(next.benchmarkDays).toBe(30)
+    expect(next.benchmarkSources).toEqual({ aider: false })
+    expect(next.routingWeights).toEqual({ capability: 8, bogus: 2 })
+    expect(next.contextClamp).toBe(1_000_000)
+    expect(next.variantRouting).toBe(false)
+    expect(next.modelSpeed).toEqual({ "p/m": 42 })
+  })
+
+  it("keeps the current value for invalid routing settings", () => {
+    const current = defaultPolicy()
+    const next = applyPolicy(current, {
+      benchmarks: "sometimes",
+      benchmarkDays: 2,
+      contextClamp: 10,
+      modelSpeed: "fast",
+    })
+
+    expect(next.benchmarks).toBe("auto")
+    expect(next.benchmarkDays).toBe(7)
+    expect(next.contextClamp).toBe(200_000)
+    expect(next.modelSpeed).toEqual({})
   })
 
   it("fans out only read-only roles and only when the profile pays for quality", () => {

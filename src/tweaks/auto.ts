@@ -1,4 +1,5 @@
 import { isFreeModel, toAutoModel } from "../auto/models"
+import { DEFAULT_ROUTING_WEIGHTS } from "../auto/scoring"
 import { formatRate, priceFor } from "../usage/cost"
 import { defineTweak, type TweakSetting } from "./types"
 
@@ -99,6 +100,183 @@ export const autoTweak = defineTweak({
       values: ["archive", "keep"],
       labels: ["Archive", "Keep"],
       default: "archive",
+    },
+    {
+      id: "benchmarks",
+      title: "Benchmarks",
+      description:
+        "Route models with public benchmark data (LMArena, SWE-bench, Aider, LiveBench and the LLM Benchmarks Tracker). Off ignores the cache and never fetches.",
+      category: "Routing",
+      kind: "select",
+      values: ["auto", "off"],
+      labels: ["Auto", "Off"],
+      default: "auto",
+    },
+    {
+      id: "benchmarkSources",
+      title: "Benchmark sources",
+      description:
+        "Which public sources Auto may read. Everything is a free, keyless GET; turn a source off to skip it.",
+      category: "Routing",
+      kind: "list",
+      default: {},
+      entries: () => [
+        {
+          id: "lmarena",
+          label: "LMArena",
+          detail: "Human preference, coding and math",
+          control: { kind: "toggle" as const, default: true },
+        },
+        {
+          id: "swe-bench",
+          label: "SWE-bench",
+          detail: "Official coding-agent leaderboards",
+          control: { kind: "toggle" as const, default: true },
+        },
+        {
+          id: "aider",
+          label: "Aider Polyglot",
+          detail: "Multi-language coding",
+          control: { kind: "toggle" as const, default: true },
+        },
+        {
+          id: "tracker",
+          label: "LLM Benchmarks Tracker",
+          detail: "20 normalized benchmarks across every skill",
+          control: { kind: "toggle" as const, default: true },
+        },
+        {
+          id: "livebench",
+          label: "LiveBench",
+          detail: "Contamination-free task suite",
+          control: { kind: "toggle" as const, default: true },
+        },
+      ],
+    },
+    {
+      id: "benchmarkDays",
+      title: "Benchmark cache",
+      description: "How long fetched benchmark data is reused before a refresh fetches it again.",
+      category: "Routing",
+      kind: "select",
+      values: [1, 7, 30],
+      labels: ["1 day", "7 days", "30 days"],
+      default: 7,
+    },
+    {
+      id: "contextClamp",
+      title: "Context clamp",
+      description:
+        "Context past this size stops earning points. A 4M window is not four times more useful than 1M, so the score saturates.",
+      category: "Routing",
+      kind: "select",
+      values: [32000, 128000, 200000, 400000, 1000000],
+      labels: ["32k", "128k", "200k", "400k", "1M"],
+      default: 200000,
+    },
+    {
+      id: "variantRouting",
+      title: "Variant routing",
+      description:
+        "Give each role the effort variant its task deserves: a planner runs the highest effort, a scout the lowest. Off keeps the provider default.",
+      category: "Routing",
+      kind: "boolean",
+      default: true,
+    },
+    {
+      id: "routingWeights",
+      title: "Routing weights",
+      description:
+        "How much each factor counts when picking a model. Capability comes from the benchmarks, context saturates at the clamp, cost is scaled by the profile.",
+      category: "Routing",
+      kind: "list",
+      default: {},
+      entries: () => [
+        {
+          id: "capability",
+          label: "Capability",
+          detail: "Benchmarked fit for the role's skills",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.capability,
+          },
+        },
+        {
+          id: "context",
+          label: "Context",
+          detail: "Window size, with diminishing returns",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.context,
+          },
+        },
+        {
+          id: "cost",
+          label: "Cost",
+          detail: "Price penalty, scaled by the profile",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.cost,
+          },
+        },
+        {
+          id: "speed",
+          label: "Speed",
+          detail: "Measured output tokens per second",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.speed,
+          },
+        },
+        {
+          id: "reasoning",
+          label: "Reasoning",
+          detail: "Whether the model exposes reasoning",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.reasoning,
+          },
+        },
+        {
+          id: "freshness",
+          label: "Freshness",
+          detail: "Newer releases get a small edge",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.freshness,
+          },
+        },
+        {
+          id: "variant",
+          label: "Variants",
+          detail: "Whether the model has tunable effort variants",
+          control: {
+            kind: "number" as const,
+            min: 0,
+            max: 10,
+            step: 0.5,
+            default: DEFAULT_ROUTING_WEIGHTS.variant,
+          },
+        },
+      ],
     },
     {
       id: "conductorModel",
